@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CrisisDialog } from "@/components/mirror/CrisisDialog";
+import { CrisisNote } from "@/components/mirror/CrisisNote";
 import { ExpressionPanel } from "@/components/mirror/ExpressionPanel";
 import { TopNav } from "@/components/mirror/TopNav";
 import { USE_MOCK_API } from "@/lib/config";
@@ -241,15 +242,18 @@ export function Session() {
     try {
       await api.sendMessage(sessionId, text, (event) => {
         if (event.type === "crisis") {
-          setMessages((m) => m.slice(0, -1)); // no persona reply on a crisis turn
-          setCrisis(event.data);
+          // No persona reply on a crisis turn: its bubble becomes the support note, which stays
+          // in the chat after the dialog closes.
+          const payload = event.data;
+          setMessages((m) => [...m.slice(0, -1), { from: "crisis", text: "", crisis: payload }]);
+          setCrisis(payload);
         } else if (event.type === "done") {
           // The readout follows the gateway's reading for this turn, never a guess in the browser.
           if (readingRun === cameraRunRef.current) setVisual(event.data.context.visual);
         } else if (event.type === "token") {
           setMessages((m) => {
             const last = m[m.length - 1];
-            if (!last) return m;
+            if (!last || last.from === "crisis") return m; // no reply text after a crisis turn
             return [...m.slice(0, -1), { ...last, text: last.text + event.data }];
           });
         }
@@ -310,33 +314,37 @@ export function Session() {
                   key={i}
                   className={`flex ${m.from === "user" ? "justify-end" : "justify-start"}`}
                 >
-                  <div
-                    className={
-                      m.from === "user"
-                        ? "brand-gradient max-w-[78%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm text-white shadow-soft"
-                        : `max-w-[78%] rounded-2xl rounded-bl-md border border-border bg-card px-4 py-2.5 text-body shadow-soft ${
-                            i === 0 ? "font-serif text-[17px] leading-relaxed" : "text-sm"
-                          }`
-                    }
-                  >
-                    {m.from === "bot" && !m.text && sending && i === messages.length - 1 ? (
-                      <span
-                        role="status"
-                        aria-label="Mirror is replying"
-                        className="flex gap-1 py-1.5"
-                      >
-                        {[0, 150, 300].map((delay) => (
-                          <span
-                            key={delay}
-                            className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-ink"
-                            style={{ animationDelay: `${delay}ms` }}
-                          />
-                        ))}
-                      </span>
-                    ) : (
-                      m.text
-                    )}
-                  </div>
+                  {m.from === "crisis" ? (
+                    <CrisisNote crisis={m.crisis} onShowAgain={() => setCrisis(m.crisis)} />
+                  ) : (
+                    <div
+                      className={
+                        m.from === "user"
+                          ? "brand-gradient max-w-[78%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm text-white shadow-soft"
+                          : `max-w-[78%] rounded-2xl rounded-bl-md border border-border bg-card px-4 py-2.5 text-body shadow-soft ${
+                              i === 0 ? "font-serif text-[17px] leading-relaxed" : "text-sm"
+                            }`
+                      }
+                    >
+                      {m.from === "bot" && !m.text && sending && i === messages.length - 1 ? (
+                        <span
+                          role="status"
+                          aria-label="Mirror is replying"
+                          className="flex gap-1 py-1.5"
+                        >
+                          {[0, 150, 300].map((delay) => (
+                            <span
+                              key={delay}
+                              className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-ink"
+                              style={{ animationDelay: `${delay}ms` }}
+                            />
+                          ))}
+                        </span>
+                      ) : (
+                        m.text
+                      )}
+                    </div>
+                  )}
                 </div>
               ))}
               <div ref={endRef} />
