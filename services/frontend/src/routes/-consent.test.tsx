@@ -34,4 +34,14 @@ describe("Consent screen wording (M4-28)", () => {
     expect(text).not.toMatch(/Nothing is recorded/);
     expect(text).not.toMatch(/stay on this device/);
   });
+
+  // M5-06: the same framing as the session panel and the clinician page: an estimate of
+  // expression, never a reading of feelings.
+  it("calls the camera reading an estimate of expression, not of feelings", () => {
+    render(<Consent />);
+    const text = document.body.textContent ?? "";
+    expect(text).toMatch(/estimate your facial expression/);
+    expect(text).toMatch(/not a reading of how you feel/);
+    expect(text).not.toMatch(/awareness of how you're feeling/);
+  });
 });

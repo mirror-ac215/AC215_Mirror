@@ -1,10 +1,8 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, Send, User } from "lucide-react";
+import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CrisisDialog } from "@/components/mirror/CrisisDialog";
 import { CrisisNote } from "@/components/mirror/CrisisNote";
 import { ExpressionPanel } from "@/components/mirror/ExpressionPanel";
@@ -285,23 +283,6 @@ export function Session() {
             <p className="mt-1 text-sm text-muted-ink">
               Take your time. There's no right way to do this.
             </p>
-          </div>
-          <div className="flex items-center gap-5">
-            {[
-              { label: "Voice mode", icon: Mic },
-              { label: "Avatar", icon: User },
-            ].map(({ label, icon: Icon }) => (
-              <Tooltip key={label}>
-                <TooltipTrigger asChild>
-                  <span className="flex cursor-not-allowed items-center gap-2 text-sm text-muted-ink opacity-70">
-                    <Icon className="h-4 w-4" />
-                    {label}
-                    <Switch disabled />
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>Coming soon</TooltipContent>
-              </Tooltip>
-            ))}
           </div>
         </div>
 

@@ -47,11 +47,6 @@ vi.mock("@/components/mirror/CrisisDialog", () => ({
   CrisisDialog: ({ crisis }: { crisis: unknown }) =>
     crisis ? <div role="dialog" aria-label="Crisis dialog" /> : null,
 }));
-vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
 
 import { Route, Session } from "./session";
 
@@ -666,6 +661,15 @@ describe("Session screen states (M4-24)", () => {
     const hrefs = Array.from(note.querySelectorAll("a")).map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["tel:988", "tel:911"]);
     expect(note.textContent).toContain("988 Suicide & Crisis Lifeline");
+  });
+
+  it("shows no placeholder switches for features that are not built", async () => {
+    startSession.mockResolvedValue({ session_id: "s1" });
+    render(<Session />);
+    await screen.findByPlaceholderText("Type a message…");
+    expect(screen.queryByText("Voice mode")).toBeNull();
+    expect(screen.queryByText("Avatar")).toBeNull();
+    expect(screen.queryByText("Coming soon")).toBeNull();
   });
 
   it("keeps the text and offers a retry when a message fails to send", async () => {
