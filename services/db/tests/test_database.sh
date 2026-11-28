@@ -134,4 +134,37 @@ assert_equals "0" "$(run_sql "SELECT count(*) FROM patients WHERE user_id = '000
 assert_equals "0" "$(run_sql "SELECT count(*) FROM messages WHERE id = '00000000-0000-0000-0000-000000000401';")" "deleted patient message"
 assert_equals "0" "$(run_sql "SELECT count(*) FROM review_flags WHERE message_id = '00000000-0000-0000-0000-000000000401';")" "deleted patient review flag"
 
-echo "PASS: database schema, seeds, health check, and constraints verified."
+# M4-16 migration: safe on a database that already has the column (a new volume) ...
+run_migration() {
+  docker exec -i "$container_name" \
+    psql -X -q -v ON_ERROR_STOP=1 -U "$database_user" -d "$database_name" -f /migrations/001_review_flag_reason.sql >/dev/null
+}
+run_migration
+
+# ... and upgrades a database created before PR #120. That schema had neither the type nor the
+# column; dropping both brings this database back to it, with the existing flags kept as data.
+existing_flags="$(run_sql "SELECT count(*) FROM review_flags;")"
+if [[ "$existing_flags" == "0" ]]; then
+  echo "FAIL: the old-schema test needs existing review flags (demo history)." >&2
+  exit 1
+fi
+run_sql "ALTER TABLE review_flags DROP COLUMN reason; DROP TYPE review_reason;" >/dev/null
+run_sql "INSERT INTO messages (id, session_id, role, text) VALUES ('00000000-0000-0000-0000-000000000402', '00000000-0000-0000-0000-000000000302', 'patient', 'old schema message');" >/dev/null
+if run_sql "INSERT INTO review_flags (patient_id, message_id, reason) VALUES ('00000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-000000000402', 'crisis');" >/dev/null 2>&1; then
+  echo "FAIL: the old-schema setup still accepts a reason; the upgrade test would prove nothing." >&2
+  exit 1
+fi
+
+run_migration
+run_migration # twice: the migration must be idempotent
+assert_equals "$existing_flags" "$(run_sql "SELECT count(*) FROM review_flags WHERE reason = 'crisis';")" "existing flags migrated as crisis"
+# The gateway's insert (always with a reason) saves a crisis flag after the upgrade.
+run_sql "INSERT INTO review_flags (patient_id, message_id, reason) VALUES ('00000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-000000000402', 'crisis');" >/dev/null
+run_sql "INSERT INTO review_flags (patient_id, message_id, reason) VALUES ('00000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-000000000402', 'long_session');" >/dev/null
+assert_equals "crisis,long_session" "$(run_sql "SELECT string_agg(reason::text, ',' ORDER BY reason) FROM review_flags WHERE message_id = '00000000-0000-0000-0000-000000000402';")" "flags saved after the upgrade"
+if run_sql "INSERT INTO review_flags (patient_id, message_id, reason) VALUES ('00000000-0000-0000-0000-000000000202', '00000000-0000-0000-0000-000000000402', 'tired');" >/dev/null 2>&1; then
+  echo "FAIL: an unknown review flag reason was accepted after the upgrade." >&2
+  exit 1
+fi
+
+echo "PASS: database schema, seeds, health check, constraints and the M4-16 migration verified."

@@ -41,7 +41,8 @@ Errors: 401 no/invalid token or wrong login, 403 wrong role or not your session,
 | `TEXT_EMOTION_REVISION` | `0e1cd914e3d46199ed785853e12b57304e04178b` (pinned Hugging Face commit, see Model pin) |
 | `TEXT_EMOTION_MAX_CHARS` | `2000` |
 | `WELLBEING_BREAK_AFTER_MIN` | `120` (placeholder, M4-16) |
-| `WELLBEING_FLAG_AFTER_MIN` | `180` (placeholder, M4-16) |
+| `WELLBEING_FLAG_AFTER_MIN` | `180` (placeholder, M4-16; must be at least `WELLBEING_BREAK_AFTER_MIN`) |
+| `WELLBEING_FLAG_ENABLED` | `false` (clinician long-session flag off until the team agrees the policy, M4-16) |
 
 Defaults use docker-compose service names. No secrets needed in v0. All variables are listed in `.env.example`; copy it to `.env` only for local overrides (never commit `.env`).
 
@@ -216,11 +217,12 @@ Re-run after a model change: export the frame scores with the new checkpoint, th
 `app/wellbeing.py` keeps one `SessionClock` per session. Sessions have no time limit, therefore:
 
 - After `WELLBEING_BREAK_AFTER_MIN` minutes, the next reply ends with a `wellbeing` event (a gentle break suggestion), once per session. It comes after the last token and before `done`; the reply itself is unchanged.
-- After `WELLBEING_FLAG_AFTER_MIN` minutes, the turn's patient message gets a review flag with reason `long_session`, once per session. It is non-urgent: the dashboard shows it apart from crisis flags.
+- After `WELLBEING_FLAG_AFTER_MIN` minutes, and only when `WELLBEING_FLAG_ENABLED=true`, the turn's patient message gets a review flag with reason `long_session`, once per session. It is non-urgent: the dashboard shows it apart from crisis flags. The flag is **off by default** until the team records agreed thresholds, patient notice, retention and clinician workflow. The flag time must be at least the break time; startup rejects anything else.
+- Overlapping turns of one session save at most one flag: a turn reserves it (`reserve_flag()`) before saving, and a failed save releases it (`release_flag()`).
 - Crisis turns skip both: 988 comes first and the crisis flag already exists.
 - If saving the flag fails, the reply still goes out and the next turn tries again.
 
-Both times are placeholders until the team agrees real values.
+Both times are placeholders until the team agrees real values. An existing database needs the migration in `services/db/migrations/` before this gateway version runs (see the db README).
 
 ## Metrics (M3-15)
 

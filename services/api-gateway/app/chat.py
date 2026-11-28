@@ -166,6 +166,7 @@ async def start_session(
         started_at=session.started_at,
         break_after_min=settings.wellbeing_break_after_min,
         flag_after_min=settings.wellbeing_flag_after_min,
+        flag_enabled=settings.wellbeing_flag_enabled,
     )
     return session
 

@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     # clinician a non-urgent review flag after the second. Placeholders until the team agrees times.
     wellbeing_break_after_min: float = Field(default=120, gt=0, allow_inf_nan=False)
     wellbeing_flag_after_min: float = Field(default=180, gt=0, allow_inf_nan=False)
+    # The clinician-visible long-session flag is off until the team records agreed thresholds,
+    # patient notice, retention and clinician workflow (PR #120 review). The break suggestion is
+    # patient-only and stays on.
+    wellbeing_flag_enabled: bool = False
 
     # Second safety layer (M4-15): crisis by meaning (app/crisis_meaning.py).
     # The historical must-fire corpus is promoted into active controls. Any future
@@ -99,6 +103,9 @@ class Settings(BaseSettings):
         # A window smaller than the minimum would report "dropped" forever.
         if self.gate_max_frames < self.gate_min_frames:
             raise ValueError("gate_max_frames must be at least gate_min_frames")
+        # The flag marks a longer session than the break suggestion, never a shorter one.
+        if self.wellbeing_flag_after_min < self.wellbeing_break_after_min:
+            raise ValueError("wellbeing_flag_after_min must be at least wellbeing_break_after_min")
         for proxy in self.trusted_proxy_ips:
             try:
                 ip_network(proxy, strict=False)

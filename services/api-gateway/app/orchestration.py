@@ -163,13 +163,14 @@ class ChatOrchestrator:
 
         patient_message_id = await self._repository.add_message(session_id, "patient", text, False)
         # Crisis turns skip this: they already flag, and 988 comes first.
-        if clock is not None and clock.flag_due():
+        # The flag is reserved before the await, therefore an overlapping turn cannot save a second.
+        if clock is not None and clock.reserve_flag():
             try:
                 await self._repository.add_review_flag(
                     patient_id, patient_message_id, reason="long_session"
                 )
-                clock.flagged = True
             except Exception as exc:  # noqa: BLE001 -- a non-urgent flag never blocks the reply
+                clock.release_flag()
                 logger.warning("long_session_flag_failed type=%s", type(exc).__name__)
 
         try:

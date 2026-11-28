@@ -1,11 +1,14 @@
 """M4-16: break suggestion after ~2 h and a non-urgent clinician flag after ~3 h."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import auth_headers
+from pydantic import ValidationError
 from test_orchestration import FakeLLM, FakeRepository, text_emotion
 
+from app.config import Settings
 from app.fusion import TurnHistory
 from app.orchestration import ChatOrchestrator
 from app.wellbeing import BREAK_MESSAGE, SessionClock
@@ -21,12 +24,13 @@ class FlagRepository(FakeRepository):
         self.flags.append({"patient_id": patient_id, "message_id": message_id, "reason": reason})
 
 
-def clock_at(minutes: float) -> SessionClock:
+def clock_at(minutes: float, flag_enabled: bool = True) -> SessionClock:
     return SessionClock(
         started_at=START,
         break_after_min=120,
         flag_after_min=180,
         now=lambda: START + timedelta(minutes=minutes),
+        flag_enabled=flag_enabled,
     )
 
 
@@ -119,6 +123,60 @@ async def test_a_failed_flag_does_not_block_the_reply_and_is_retried() -> None:
     assert first.message_id
     assert repository.flags == []
     await turn(repository, clock)
+    assert [flag["reason"] for flag in repository.flags] == ["long_session"]
+
+
+def test_flag_is_off_by_default() -> None:
+    assert Settings().wellbeing_flag_enabled is False
+    clock = SessionClock(started_at=START, break_after_min=120, flag_after_min=180)
+    clock.now = lambda: START + timedelta(minutes=200)
+    assert clock.break_due()
+    assert not clock.flag_due()
+
+
+@pytest.mark.anyio
+async def test_disabled_flag_saves_nothing_but_still_suggests_a_break() -> None:
+    repository = FlagRepository()
+    result = await turn(repository, clock_at(200, flag_enabled=False))
+    assert result.wellbeing == {"kind": "break_suggestion", "message": BREAK_MESSAGE}
+    assert repository.flags == []
+
+
+def test_flag_time_cannot_be_earlier_than_break_time() -> None:
+    with pytest.raises(ValidationError, match="wellbeing_flag_after_min"):
+        Settings(wellbeing_break_after_min=120, wellbeing_flag_after_min=60)
+    # Equal is allowed: both on the same turn.
+    assert Settings(wellbeing_break_after_min=120, wellbeing_flag_after_min=120)
+
+
+@pytest.mark.anyio
+async def test_overlapping_turns_save_exactly_one_flag() -> None:
+    class SlowSave(FlagRepository):
+        """The first save waits until the test lets it finish, while a second turn runs."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.entered = asyncio.Event()
+            self.release = asyncio.Event()
+            self.calls = 0
+
+        async def add_review_flag(self, patient_id, message_id, reason="crisis") -> None:
+            self.calls += 1
+            self.entered.set()
+            await self.release.wait()
+            await super().add_review_flag(patient_id, message_id, reason)
+
+    repository = SlowSave()
+    clock = clock_at(185)
+    first = asyncio.create_task(turn(repository, clock))
+    await asyncio.wait_for(repository.entered.wait(), timeout=2)
+    # The first turn is inside the save. A second turn must not start another one; if it
+    # did, it would block on the same gate and time out here.
+    await asyncio.wait_for(turn(repository, clock), timeout=2)
+    repository.release.set()
+    await first
+
+    assert repository.calls == 1
     assert [flag["reason"] for flag in repository.flags] == ["long_session"]
 
 
