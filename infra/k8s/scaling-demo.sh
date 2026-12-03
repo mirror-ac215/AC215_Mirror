@@ -26,7 +26,7 @@ snapshot() {
   kubectl get nodes
 }
 
-command -v uv >/dev/null || { echo "Install uv first: pip install --user uv" >&2; exit 2; }
+command -v uv >/dev/null || { echo "Install uv first with the official standalone installer, then rerun this script." >&2; exit 2; }
 IP=$(gcloud compute addresses describe mirror-ip --global --format='value(address)')
 HOST="https://$IP.nip.io/api"
 MIRROR_DEMO_PASSWORD=$(grep '^MIRROR_DEMO_PASSWORD=' "$RUNTIME_ENV" | cut -d= -f2-)

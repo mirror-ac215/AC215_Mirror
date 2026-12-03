@@ -42,10 +42,14 @@ class M510ScalingAssetTests(unittest.TestCase):
     def test_local_outputs_stay_out_of_git_and_the_doc_explains_the_limits(self) -> None:
         ignored = (REPO / ".gitignore").read_text(encoding="utf-8")
         doc = (REPO / "docs" / "scaling.md").read_text(encoding="utf-8")
+        script = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("infra/k8s/scaling-demo-*.log", ignored)
         self.assertIn("infra/k8s/scaling-load_*", ignored)
         self.assertIn("in the process", doc)
         self.assertIn("GPUS_ALL_REGIONS", doc)
+        self.assertIn("Mostafa alone", doc)
+        self.assertIn("stopped-state confirmation", doc)
+        self.assertNotIn("pip install", script)
 
 
 if __name__ == "__main__":

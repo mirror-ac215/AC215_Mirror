@@ -22,7 +22,11 @@ all of that; with 3 pods, the Kubernetes Service spreads the same frames across 
 
 ## The commands
 
-From Cloud Shell, with the cluster up (`infra/k8s/gke-up.sh`):
+**Operator boundary:** Mostafa alone may run this Cloud Shell/GKE scaling demonstration, capture
+its evidence, scale or stop paid resources, and provide the final stopped-state confirmation.
+Merging these repository assets does not authorize another contributor to operate GKE.
+
+From Cloud Shell, with the cluster up (`infra/k8s/gke-up.sh`), Mostafa runs:
 
 ```bash
 cd infra/k8s
