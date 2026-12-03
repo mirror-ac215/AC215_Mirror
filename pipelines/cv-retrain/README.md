@@ -77,6 +77,10 @@ The base image is not an NVIDIA one, so the Dockerfile sets what NVIDIA images s
 
 The exact commands are in the PR description. No keys are created: GitHub signs in with Workload Identity Federation, and the Vertex job uses its own service account.
 
+## When no L4 is free
+
+L4s in `us-central1` are often out of stock: Vertex AI then gives up after about 30 minutes ("Resources are insufficient in region"), and nothing is charged. Run the workflow by hand with **gpu = `t4-spot`** instead: one T4 on an `n1-standard-8`, as **spot** (spare) capacity, with a 3-hour limit because a T4 is 2-3 times slower for ViT-B/16. Spot is used because the project's Vertex quota in `us-central1` is 1 on-demand L4, **0 on-demand T4** and 1 spot T4. Google can take a spot machine back mid-run; the run then fails, nothing is promoted, and you run it again.
+
 ## Cost
 
 One `g2-standard-8` with one L4 costs about $1 an hour in `us-central1`. A smoke run takes a few minutes of GPU time; a full run (2 epochs of about 32,000 images: every 5th Aff-Wild2 frame plus FER+) is expected to take well under an hour.
