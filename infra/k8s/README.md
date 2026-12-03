@@ -47,11 +47,28 @@ cp runtime.env.example runtime.env    # fill in real values; runtime.env is git-
 RUNTIME_ENV=runtime.env ./gke-up.sh   # optional: ZONE=us-central1-a GPU=nvidia-l4 TAG=<main SHA>
 ```
 
+### Infrastructure as code (Pulumi), with gcloud as the fallback
+
+The cluster, both node pools and the cv-service identity (steps 3 and 4 below) are declared in
+[`infra/pulumi`](../pulumi/README.md), a Pulumi program in Python. `gke-up.sh` runs `pulumi up`
+for them by default; the Pulumi state lives in `gs://mirror-ac215-data/pulumi`, so any operator
+sees the same stack. The same resources can still be made with plain `gcloud` commands:
+
+```bash
+RUNTIME_ENV=runtime.env ./gke-up.sh                 # INFRA=pulumi (default)
+RUNTIME_ENV=runtime.env INFRA=gcloud ./gke-up.sh    # fallback: no Pulumi needed
+```
+
+The gcloud path reuses anything Pulumi already created, so it is a safe fallback if `pulumi up`
+fails halfway. The reverse is refused: Pulumi does not adopt a cluster made by gcloud.
+`gke-down.sh delete` runs `pulumi destroy` and then deletes any cluster that is left. The static IP
+is made by gcloud in both paths and is never destroyed, so the URL stays the same.
+
 `gke-up.sh` is safe to re-run. It:
 
 1. checks that all five images exist for the tag (a `main` commit whose publish workflow passed);
 2. reserves the global IP `mirror-ip` and uses `<ip>.nip.io` as the public address (no DNS to buy);
-3. creates the zonal cluster `mirror`: a CPU pool of 1 to 4 `e2-standard-4` nodes (autoscaling) and a
+3. creates (with Pulumi, or gcloud) the zonal cluster `mirror`: a CPU pool of 1 to 4 `e2-standard-4` nodes (autoscaling) and a
    GPU pool with one T4 (`n1-standard-4`) or one L4 (`g2-standard-4`), drivers installed by GKE;
 4. creates `mirror-cv-runtime` with read access to the bucket and binds it to the
    `mirror-cv-service` Kubernetes service account (Workload Identity, no key files);

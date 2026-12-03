@@ -187,6 +187,27 @@ class M509KubernetesAssetTests(unittest.TestCase):
         self.assertIn('"$here/deploy.sh"', up)
         self.assertNotIn('kubectl apply -f "$here/mirror-gke-rendered.yaml"', up)
 
+    def test_bring_up_uses_pulumi_and_keeps_gcloud_as_the_fallback(self) -> None:
+        up = (K8S / "gke-up.sh").read_text(encoding="utf-8")
+        program = (REPO / "infra" / "pulumi" / "__main__.py").read_text(encoding="utf-8")
+        self.assertIn("INFRA=${INFRA:-pulumi}", up)
+        self.assertIn('pulumi -C "$pulumi_dir" up --yes', up)
+        self.assertIn('PULUMI_BACKEND_URL="gs://$BUCKET/pulumi"', up)
+        self.assertIn("gcloud container clusters create", up)  # the INFRA=gcloud path
+        self.assertIn("rerun with INFRA=gcloud", up)
+        # The static IP outlives the cluster: gcloud makes it, Pulumi never owns it.
+        self.assertIn("gcloud compute addresses create", up)
+        self.assertNotIn("GlobalAddress", program)
+        self.assertIn("deletion_protection=False", program)
+        self.assertIn('CV_KSA = "mirror-cv-service"', program)
+
+    def test_shutdown_destroys_the_pulumi_stack_then_any_gcloud_cluster(self) -> None:
+        down = (K8S / "gke-down.sh").read_text(encoding="utf-8")
+        destroy = down.index("destroy --yes")
+        delete = down.index("clusters delete")
+        self.assertLess(destroy, delete)
+        self.assertNotIn("pulumi stack rm", down)  # keep the stack history
+
 
 if __name__ == "__main__":
     unittest.main()
