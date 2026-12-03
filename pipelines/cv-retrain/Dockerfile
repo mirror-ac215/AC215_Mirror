@@ -3,6 +3,11 @@
 # .dvc files (the data version). Build by hand with:
 #   docker build -f pipelines/cv-retrain/Dockerfile --build-arg GIT_SHA=$(git rev-parse HEAD) .
 FROM ghcr.io/astral-sh/uv:python3.11-bookworm-slim
+# Not an NVIDIA base image, so set what those images set: ask the NVIDIA container runtime for the
+# GPU and its driver, and look for the driver where Vertex AI / GKE mounts it (/usr/local/nvidia).
+# Without these, PyTorch saw no GPU and the Dec 3, 2026 run trained on the CPU.
+ENV NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    LD_LIBRARY_PATH=/usr/local/nvidia/lib64:/usr/local/nvidia/lib
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1 DVC_NO_ANALYTICS=1 \
     VIRTUAL_ENV=/app/.venv PATH=/app/.venv/bin:$PATH
 WORKDIR /app
