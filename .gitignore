@@ -6,6 +6,7 @@ secrets/*
 !.env.example
 infra/.env.prod
 infra/k8s/mirror-gke-rendered.yaml
+infra/k8s/runtime.env
 *.pem
 *-key.json
 *service-account*.json

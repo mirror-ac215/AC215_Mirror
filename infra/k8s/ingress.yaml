@@ -5,6 +5,8 @@ metadata:
   annotations:
     kubernetes.io/ingress.class: gce
     networking.gke.io/managed-certificates: mirror-managed
+    # A reserved global IP: the public URL (<ip>.nip.io) and the booth QR code survive redeploys.
+    kubernetes.io/ingress.global-static-ip-name: ${MIRROR_STATIC_IP_NAME}
 spec:
   rules:
     - host: "${MIRROR_DOMAIN}"
