@@ -1,0 +1,31 @@
+# M5-13: automated retraining of the facial-expression model, with a deployment gate.
+# Read by the Vertex AI job (mirror-cv-retrain), the job spec (mirror-cv-retrain-spec)
+# and the gate (mirror-cv-retrain-gate). Change a value here, not in code.
+
+bucket: mirror-ac215-data
+# The model cv-service serves. Only the gate (after a passing run) rewrites it.
+serving_pointer: models/cv/serving.json
+# Every run writes its report here: models/cv/retrain/<run_id>/
+runs_prefix: models/cv/retrain
+
+recipe: recipe.yaml               # the training recipe (v4's run C3, fine-tuning the served model)
+full:
+  epochs: 2                       # a retrain continues from the served model: 2 epochs, not 8
+smoke:                            # a deliberately weak model, to show the gate blocking it
+  epochs: 1
+  max_batches: 30                 # random weights, 30 batches: far below the threshold
+
+gate:
+  # D-005: FER+ test macro-F1. The same number pipelines/cv-eval/release_check.py enforces.
+  min_ferplus_macro_f1: 0.609
+  # And no worse than the model it would replace, beyond run-to-run noise.
+  max_drop_vs_serving: 0.01
+
+vertex:
+  project: mirror-ac215
+  region: us-central1             # the bucket's region; 1 L4 for custom training here
+  machine_type: g2-standard-8
+  accelerator_type: NVIDIA_L4
+  accelerator_count: 1
+  boot_disk_gb: 100
+  service_account: mirror-cv-retrain@mirror-ac215.iam.gserviceaccount.com

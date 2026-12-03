@@ -1,0 +1,6 @@
+outs:
+- path: data/processed/ferplus/v2
+  md5: ab81245e586076d78f23316af961a608.dir
+  size: 61572554
+  nfiles: 33492
+  hash: md5
