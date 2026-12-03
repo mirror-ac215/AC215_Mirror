@@ -155,7 +155,7 @@ class M509KubernetesAssetTests(unittest.TestCase):
 
     def test_bring_up_serves_the_model_the_retraining_gate_promoted(self) -> None:
         up = (K8S / "gke-up.sh").read_text(encoding="utf-8")
-        self.assertIn("models/cv/serving.json", up)
+        self.assertIn("models/cv/serving.json", (K8S / "deploy.sh").read_text(encoding="utf-8"))
         self.assertIn("workloadIdentityUser", up)
         self.assertIn("mirror/mirror-cv-service", up)
         self.assertIn("roles/storage.objectViewer", up)
@@ -167,6 +167,25 @@ class M509KubernetesAssetTests(unittest.TestCase):
         self.assertIn("clusters delete", down)
         self.assertNotIn("addresses delete", down)
         self.assertIn("Stopped-state check", down)
+
+    def test_deployment_requires_the_protected_manual_operator_workflow(self) -> None:
+        workflow = (REPO / ".github" / "workflows" / "deploy-gke.yml").read_text(encoding="utf-8")
+        deploy = (K8S / "deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("environment: gke-production", workflow)
+        self.assertNotIn("workflow_run:", workflow)
+        self.assertNotIn("Publish immutable Artifact Registry images", workflow)
+        self.assertNotIn("CV retraining (M5-13)", workflow)
+        self.assertIn("cancel-in-progress: false", workflow)
+        self.assertIn("bash infra/k8s/deploy.sh", workflow)
+        self.assertIn("rollout undo", deploy)
+        self.assertIn("models/cv/serving.json", deploy)
+        self.assertIn("nothing to deploy", deploy)
+
+    def test_bring_up_and_continuous_deployment_share_one_deploy_script(self) -> None:
+        up = (K8S / "gke-up.sh").read_text(encoding="utf-8")
+        self.assertIn('"$here/deploy.sh"', up)
+        self.assertNotIn('kubectl apply -f "$here/mirror-gke-rendered.yaml"', up)
 
 
 if __name__ == "__main__":

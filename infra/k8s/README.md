@@ -56,8 +56,10 @@ RUNTIME_ENV=runtime.env ./gke-up.sh   # optional: ZONE=us-central1-a GPU=nvidia-
 4. creates `mirror-cv-runtime` with read access to the bucket and binds it to the
    `mirror-cv-service` Kubernetes service account (Workload Identity, no key files);
 5. creates the `mirror-runtime` Secret from `runtime.env` without printing any value;
-6. renders the manifests with the CV model named in `gs://mirror-ac215-data/models/cv/serving.json`
-   (the model the M5-13 gate last promoted), applies them and waits for every rollout.
+6. runs `deploy.sh`: renders the manifests with the CV model named in
+   `gs://mirror-ac215-data/models/cv/serving.json` (the model the M5-13 gate last promoted), applies
+   them, waits for every rollout, rolls back any that fails, and checks `/api/health` through the
+   load balancer.
 
 The Google-managed certificate becomes Active 15 to 60 minutes after the first apply; until then the
 site answers on `http://<ip>.nip.io` only.
@@ -69,3 +71,24 @@ site answers on `http://<ip>.nip.io` only.
 
 Both print a stopped-state check (no `gke-mirror` VMs). Running cost with everything up: about
 $0.85/hour (two `e2-standard-4`, one `n1-standard-4` with a T4, and the load balancer).
+
+## Operator-initiated deployment with rollback (M4-06)
+
+Mostafa starts `.github/workflows/deploy-gke.yml` from Actions only after deciding that the
+cluster should run. The workflow is protected by the `gke-production` GitHub Environment, whose
+required reviewer is Mostafa; no merge or retraining workflow deploys automatically.
+
+| Trigger | What goes live |
+|---|---|
+| Actions → Deploy to GKE → Run workflow, after Mostafa approves the protected environment | A chosen accepted `main` SHA, e.g. to deploy or roll back the whole app by hand |
+
+Select a SHA only after its immutable images have been published. `deploy.sh` reads the current
+`serving.json`, so a previously gate-promoted model is used without triggering any deployment on
+its own. Runs never overlap and are never cancelled halfway. If any rollout does not become ready within
+15 minutes, `deploy.sh` runs `kubectl rollout undo` for it, so the previous version keeps serving,
+and the workflow fails. When the cluster is deleted or paused between demos, the manual run succeeds
+with "nothing to deploy".
+
+GitHub signs in with the existing Workload Identity Federation service account only after the
+protected environment is approved. It needs
+`roles/container.developer` and `roles/compute.networkViewer` (to read the static IP) on the project.

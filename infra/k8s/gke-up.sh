@@ -82,22 +82,8 @@ kubectl -n mirror create secret generic mirror-runtime --from-env-file="$RUNTIME
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 echo "mirror-runtime applied"
 
-step "Render and apply the manifests (the CV model comes from models/cv/serving.json)"
-serving=$(gcloud storage cat "gs://$BUCKET/models/cv/serving.json")
-export MIRROR_IMAGE_REGISTRY=$REGISTRY MIRROR_IMAGE_REPOSITORY=$REPOSITORY MIRROR_IMAGE_TAG=$TAG
-export MIRROR_DOMAIN=$DOMAIN MIRROR_CV_GSA=$CV_GSA MIRROR_CV_MODEL_BUCKET=$BUCKET
-export MIRROR_GPU_ACCELERATOR=$GPU MIRROR_STATIC_IP_NAME=$IP_NAME
-MIRROR_CV_MODEL_OBJECT=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["object"])' <<<"$serving")
-MIRROR_CV_MODEL_VERSION=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' <<<"$serving")
-export MIRROR_CV_MODEL_OBJECT MIRROR_CV_MODEL_VERSION
-OUTPUT="$here/mirror-gke-rendered.yaml" "$here/render.sh"
-kubectl apply -f "$here/mirror-gke-rendered.yaml"
-
-step "Waiting for the services (the LLM downloads Qwen on first start: up to 10 minutes)"
-for workload in statefulset/db deployment/frontend deployment/api-gateway deployment/cv-service deployment/llm-service; do
-  kubectl -n mirror rollout status "$workload" --timeout=15m
-done
-kubectl -n mirror get pods -o wide
+step "Deploy $TAG (render, apply, wait, roll back on failure)"
+TAG=$TAG ZONE=$ZONE "$here/deploy.sh"
 
 step "Done"
 echo "URL: https://$DOMAIN"
