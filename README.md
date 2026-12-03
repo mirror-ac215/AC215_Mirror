@@ -109,7 +109,7 @@ It reserves a static IP (the public URL is `https://<ip>.nip.io`, with a Google-
 
 **Deployment with rollback.** Every merge publishes images tagged with its commit, ready to deploy. A deploy is started by hand from GitHub Actions (`.github/workflows/deploy-gke.yml`, Run workflow, with a commit SHA) and needs Mostafa's approval through the protected `gke-production` environment, because the cluster costs money and is only up for demos. The workflow checks that the images exist, rolls out, and rolls any service that is not healthy within 15 minutes back to the previous version. When the cluster is off, the run succeeds with nothing to do. We chose this over deploying on every merge so that no merge can start paid infrastructure.
 
-**Scaling.** `frontend` and `cv-service` keep no state, so they are designed to scale by hand (`kubectl scale`), and the CPU node pool is configured to add and remove nodes automatically. The gateway, the GPU model and the database do not scale. The scaling demonstration and its documentation are pending PR #128; only Mostafa may run the paid Cloud Shell/GKE demonstration.
+**Scaling.** `frontend` and `cv-service` keep no state, so they are designed to scale by hand (`kubectl scale`), and the CPU node pool is configured to add and remove nodes automatically. The gateway, the GPU model and the database do not scale. The accepted [scaling demonstration documentation](docs/scaling.md) describes the repository handoff; only Mostafa may run the paid Cloud Shell/GKE demonstration, capture its evidence, and confirm the final stopped state.
 
 ## ML workflow
 
@@ -186,7 +186,7 @@ The DVC remote is `mirror_gcs` at `gs://mirror-ac215-data/dvc`. Commit only DVC 
 | MS2 | A container for every service, Docker Compose, the DVC data pipeline, first CI |
 | MS3 | Face model v4 (Aff-Wild2 + FER+), the face gate and fusion, text emotion and safety rules, plain Qwen on vLLM, deployment on a GPU VM with HTTPS, Cloud Logging |
 | MS4 | The complete app (patient and clinician), one-command local stack, design document, CI with unit, integration, system and browser tests, 70% coverage gate, YuNet detector, prompt v8, Grafana |
-| MS5 | Kubernetes on GKE with approved deployment and rollback; automated retraining on Vertex AI with a deployment gate; the list of untested code. The scaling demonstration remains pending PR #128. |
+| MS5 | Kubernetes on GKE with approved deployment and rollback; automated retraining on Vertex AI with a deployment gate; the list of untested code; and accepted [scaling demonstration documentation](docs/scaling.md). Any paid scaling run, evidence capture, and stopped-state confirmation remain Mostafa-only. |
 
 ## How we work
 
