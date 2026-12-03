@@ -97,7 +97,7 @@ docker build -t mirror-fairness-audit-ci .
 
 ## Results with the YuNet detector (PR #118, M4-26, Nov 27, 2026)
 
-**Status: candidate.** These results are for the detector in PR #118, which is not yet merged; cv-service on `main` still uses the Haar cascade until #118 merges.
+**Status: served.** These results are for the YuNet detector from PR #118, merged on Nov 27, 2026; cv-service on `main` uses it.
 
 After the MS3 feedback, PR #118 replaces cv-service's Haar cascade with OpenCV's YuNet detector (threshold 0.9, its published default) and the audit was re-run on the same photos, model and gate. Full tables: [`results/fairface-v4-yunet/report.md`](results/fairface-v4-yunet/report.md).
 
