@@ -177,3 +177,19 @@ def test_the_workflow_promotes_only_after_the_gate_passes() -> None:
     assert gate_step["continue-on-error"] is True
     assert promote["if"] == "steps.gate.outcome == 'success'"
     assert "serving-history" in promote["run"]  # the replaced record is kept for rollback
+
+
+def test_a_run_is_stopped_by_vertex_after_the_time_limit() -> None:
+    built = spec.job_spec(PARAMS, IMAGE, "r7-0123456", SHA, "full")
+    assert built["scheduling"] == {"timeout": f"{PARAMS['vertex']['max_run_hours'] * 3600}s"}
+    assert PARAMS["vertex"]["max_run_hours"] <= 4
+
+
+def test_the_workflow_cancels_a_job_that_waits_too_long_for_a_gpu() -> None:
+    steps = yaml.safe_load((REPO / ".github/workflows/cv-retrain.yml").read_text())["jobs"][
+        "retrain"
+    ]["steps"]
+    train = next(step for step in steps if step["name"].startswith("Train and score"))
+    assert "max_wait_minutes" in train["run"]
+    assert 'gcloud ai custom-jobs cancel "$job"' in train["run"]
+    assert PARAMS["vertex"]["max_wait_minutes"] <= 60
