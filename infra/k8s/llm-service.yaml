@@ -11,7 +11,8 @@ spec:
       labels: { app: llm-service }
     spec:
       nodeSelector:
-        cloud.google.com/gke-accelerator: nvidia-tesla-t4
+        # nvidia-tesla-t4 or nvidia-l4: whichever GPU the node pool got (T4 stockouts, Nov 2026).
+        cloud.google.com/gke-accelerator: ${MIRROR_GPU_ACCELERATOR}
       containers:
         - name: llm-service
           image: ${MIRROR_IMAGE_REGISTRY}/${MIRROR_IMAGE_REPOSITORY}/mirror-llm-service:${MIRROR_IMAGE_TAG}

@@ -121,6 +121,53 @@ class M509KubernetesAssetTests(unittest.TestCase):
         self.assertIn("must not", handoff.lower())
         self.assertIn("stopped-state confirmation", handoff)
 
+    def test_gpu_type_and_static_ip_are_rendered_inputs(self) -> None:
+        llm = (K8S / "llm-service.yaml").read_text(encoding="utf-8")
+        ingress = (K8S / "ingress.yaml").read_text(encoding="utf-8")
+        script = (K8S / "render.sh").read_text(encoding="utf-8")
+        self.assertIn("cloud.google.com/gke-accelerator: ${MIRROR_GPU_ACCELERATOR}", llm)
+        self.assertIn(
+            "kubernetes.io/ingress.global-static-ip-name: ${MIRROR_STATIC_IP_NAME}", ingress
+        )
+        self.assertIn("MIRROR_GPU_ACCELERATOR", script)
+        self.assertIn("MIRROR_STATIC_IP_NAME", script)
+        self.assertIn("nvidia-(tesla-t4|l4)", script)
+
+    def test_bring_up_never_prints_or_commits_runtime_secrets(self) -> None:
+        up = (K8S / "gke-up.sh").read_text(encoding="utf-8")
+        ignored = (REPO / ".gitignore").read_text(encoding="utf-8")
+        example = (K8S / "runtime.env.example").read_text(encoding="utf-8")
+        self.assertIn("infra/k8s/runtime.env", ignored)
+        self.assertIn("--from-env-file", up)
+        self.assertIn("--dry-run=client -o yaml | kubectl apply -f - >/dev/null", up)
+        self.assertNotIn("get secret", up)
+        for key in (
+            "POSTGRES_DB",
+            "POSTGRES_USER",
+            "POSTGRES_PASSWORD",
+            "MIRROR_DEMO_PASSWORD",
+            "DATABASE_URL",
+            "JWT_SIGNING_KEY",
+            "TRUSTED_PROXY_IPS",
+        ):
+            self.assertIn(f"{key}=", example)
+        self.assertIn('TRUSTED_PROXY_IPS=["127.0.0.1/32"]', example)
+
+    def test_bring_up_serves_the_model_the_retraining_gate_promoted(self) -> None:
+        up = (K8S / "gke-up.sh").read_text(encoding="utf-8")
+        self.assertIn("models/cv/serving.json", up)
+        self.assertIn("workloadIdentityUser", up)
+        self.assertIn("mirror/mirror-cv-service", up)
+        self.assertIn("roles/storage.objectViewer", up)
+
+    def test_shutdown_stops_every_node_and_keeps_the_public_ip(self) -> None:
+        down = (K8S / "gke-down.sh").read_text(encoding="utf-8")
+        self.assertIn("--node-pool gpu --num-nodes 0", down)
+        self.assertIn("--node-pool default-pool --num-nodes 0", down)
+        self.assertIn("clusters delete", down)
+        self.assertNotIn("addresses delete", down)
+        self.assertIn("Stopped-state check", down)
+
 
 if __name__ == "__main__":
     unittest.main()
