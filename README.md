@@ -107,7 +107,7 @@ RUNTIME_ENV=runtime.env ./gke-up.sh       # about 20 minutes; GPU=nvidia-l4 if T
 
 It reserves a static IP (the public URL is `https://<ip>.nip.io`, with a Google-managed certificate), creates the cluster (CPU nodes that autoscale from 1 to 4, plus one GPU node), gives `cv-service` read access to the model through Workload Identity (no key files), creates the secrets without printing them, and deploys. Stop paying with `./gke-down.sh` (pause) or `./gke-down.sh delete`. Details and costs: [`infra/k8s/README.md`](infra/k8s/README.md).
 
-**Continuous deployment.** Once the images for a merge are published, GitHub Actions deploys that commit to the cluster (`.github/workflows/deploy-gke.yml`). A service that is not healthy within 15 minutes is rolled back to the previous version. When the cluster is off, the run succeeds with nothing to do.
+**Deployment with rollback.** Every merge publishes images tagged with its commit, ready to deploy. A deploy is started by hand from GitHub Actions (`.github/workflows/deploy-gke.yml`, Run workflow, with a commit SHA) and needs Mostafa's approval through the protected `gke-production` environment, because the cluster costs money and is only up for demos. The workflow checks that the images exist, rolls out, and rolls any service that is not healthy within 15 minutes back to the previous version. When the cluster is off, the run succeeds with nothing to do. We chose this over deploying on every merge so that no merge can start paid infrastructure.
 
 **Scaling.** `frontend` and `cv-service` keep no state, so they scale by hand (`kubectl scale`), and the CPU node pool adds and removes nodes on its own. The gateway, the GPU model and the database do not scale: [`docs/scaling.md`](docs/scaling.md) explains why and shows a run under load.
 
@@ -119,7 +119,7 @@ It reserves a static IP (the public URL is `https://<ip>.nip.io`, with a Google-
 | Face model training | ViT-B/16: v3 fine-tuned on Aff-Wild2 video frames and FER+ crowd labels; 8 runs tracked in W&B | `pipelines/cv-train` |
 | Evaluation | One evaluator for every model; release check: FER+ test macro-F1 at least 0.609 (D-005) | `pipelines/cv-eval` |
 | Fairness | FairFace audit of the face pipeline by race, gender and age | `pipelines/fairness-audit` |
-| **Automated retraining** | New data versions or new training code on `main` build a GPU image and run a **Vertex AI** job (one L4) that fine-tunes the served model and scores it. A gate deploys it only if FER+ macro-F1 is at least 0.609 and no more than 0.01 below the served model; otherwise it is blocked and the served model stays | `pipelines/cv-retrain`, `.github/workflows/cv-retrain.yml` |
+| **Automated retraining** | New data versions or new training code on `main` build a GPU image and run a **Vertex AI** job (one L4) that fine-tunes the served model and scores it. A gate promotes it only if FER+ macro-F1 is at least 0.609 and no more than 0.01 below the served model; otherwise it is blocked and the served model stays | `pipelines/cv-retrain`, `.github/workflows/cv-retrain.yml` |
 | Language model | Plain Qwen 2.5-3B (D-006). A LoRA fine-tuning job for Vertex AI exists; its adapters were rejected on safety | `pipelines/llm-finetune`, [model card](docs/model_cards/qwen2.5-3b-instruct.md) |
 
 Retraining triggers, thresholds and the two demonstration runs (one promoted, one blocked): [`pipelines/cv-retrain/README.md`](pipelines/cv-retrain/README.md).
@@ -138,7 +138,8 @@ Retraining triggers, thresholds and the two demonstration runs (one promoted, on
 
 - **Every pull request:** GitHub Actions finds the changed components and runs their lint, build and unit tests; the API integration suite and a browser end-to-end test (patient to clinician, real containers) run on every pull request. One required check, `CI summary`, fails if anything fails, and `main` needs that check plus a review.
 - **Coverage:** every backend service fails CI below **70%** line coverage. Now: api-gateway 91%, cv-service 91%, llm-service 100%, cv-retrain 96%. What is not tested, and why: [`docs/testing.md`](docs/testing.md#what-the-unit-tests-do-not-cover-m5-12).
-- **Every merge to `main`:** images are published, the app is deployed to GKE with rollback, and data or training-code changes trigger retraining.
+- **Every merge to `main`:** images are published to Artifact Registry, and data or training-code changes trigger retraining on Vertex AI.
+- **Deploying:** started by hand and approved through the protected `gke-production` environment, with health checks and automatic rollback.
 
 How to run every suite yourself: [`docs/testing.md`](docs/testing.md).
 
@@ -185,7 +186,7 @@ The DVC remote is `mirror_gcs` at `gs://mirror-ac215-data/dvc`. Commit only DVC 
 | MS2 | A container for every service, Docker Compose, the DVC data pipeline, first CI |
 | MS3 | Face model v4 (Aff-Wild2 + FER+), the face gate and fusion, text emotion and safety rules, plain Qwen on vLLM, deployment on a GPU VM with HTTPS, Cloud Logging |
 | MS4 | The complete app (patient and clinician), one-command local stack, design document, CI with unit, integration, system and browser tests, 70% coverage gate, YuNet detector, prompt v8, Grafana |
-| MS5 | Kubernetes on GKE with continuous deployment and rollback, scaling, automated retraining on Vertex AI with a deployment gate, the list of untested code |
+| MS5 | Kubernetes on GKE with approved deployment and rollback, scaling, automated retraining on Vertex AI with a deployment gate, the list of untested code |
 
 ## How we work
 
