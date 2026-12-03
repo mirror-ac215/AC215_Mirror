@@ -16,8 +16,15 @@ describe("fillEmptyReply", () => {
     expect(fillEmptyReply(messages)).toBe(messages);
   });
 
-  it("leaves a crisis turn alone (its bubble was already removed)", () => {
-    const messages = [user];
+  it("leaves a crisis turn alone (its bubble became the support note)", () => {
+    const messages: ChatMessage[] = [
+      user,
+      {
+        from: "crisis",
+        text: "",
+        crisis: { message: "m", resources: [], review_flag_created: true },
+      },
+    ];
     expect(fillEmptyReply(messages)).toBe(messages);
   });
 });

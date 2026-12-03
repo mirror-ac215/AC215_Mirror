@@ -39,8 +39,9 @@ function Consent() {
       <main className="mx-auto max-w-2xl px-5 py-14">
         <h1 className="font-serif text-3xl tracking-tight">Before we begin</h1>
         <p className="mt-3 max-w-xl text-[15px] text-body">
-          This session can use your camera to read your facial expression, so the companion can
-          respond with a little more awareness of how you're feeling. It's entirely your choice.
+          This session can use your camera to estimate your facial expression, a rough signal the
+          companion considers alongside your words. It is an estimate, not a reading of how you
+          feel, and it's entirely your choice.
         </p>
 
         <div className="mt-8 rounded-2xl border border-border bg-card p-6 shadow-soft">

@@ -43,11 +43,9 @@ vi.mock("@/lib/camera", async (importOriginal) => ({
 }));
 vi.mock("@/lib/config", () => ({ API_BASE_URL: "http://gateway.test", USE_MOCK_API: false }));
 vi.mock("@/components/mirror/TopNav", () => ({ TopNav: () => null }));
-vi.mock("@/components/mirror/CrisisDialog", () => ({ CrisisDialog: () => null }));
-vi.mock("@/components/ui/tooltip", () => ({
-  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+vi.mock("@/components/mirror/CrisisDialog", () => ({
+  CrisisDialog: ({ crisis }: { crisis: unknown }) =>
+    crisis ? <div role="dialog" aria-label="Crisis dialog" /> : null,
 }));
 
 import { Route, Session } from "./session";
@@ -630,6 +628,48 @@ describe("Session screen states (M4-24)", () => {
     expect(screen.queryByRole("status", { name: "Mirror is replying" })).toBeNull();
     expect(screen.getByText("Hi there.")).toBeTruthy();
     await act(async () => finish());
+  });
+
+  it("keeps a crisis support note in the chat after the dialog closes", async () => {
+    startSession.mockResolvedValue({ session_id: "s1" });
+    sendMessage.mockImplementation(
+      async (_id: string, _text: string, onEvent: (event: unknown) => void) => {
+        onEvent({
+          type: "crisis",
+          data: {
+            message: "You don't have to face this alone.",
+            resources: [
+              { name: "988 Suicide & Crisis Lifeline", contact: "call or text 988" },
+              { name: "Emergency services", contact: "call 911" },
+            ],
+            review_flag_created: true,
+          },
+        });
+      },
+    );
+
+    render(<Session />);
+    const input = await screen.findByPlaceholderText("Type a message…");
+    fireEvent.change(input, { target: { value: "I want to die" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    const note = await screen.findByRole("note", { name: "Crisis support" });
+    expect(screen.getByRole("dialog", { name: "Crisis dialog" })).toBeTruthy();
+    // The patient's message stays, followed by the note: no persona reply, no fallback text.
+    expect(screen.getByText("I want to die")).toBeTruthy();
+    expect(screen.queryByText(/couldn't put a reply together/)).toBeNull();
+    const hrefs = Array.from(note.querySelectorAll("a")).map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual(["tel:988", "tel:911"]);
+    expect(note.textContent).toContain("988 Suicide & Crisis Lifeline");
+  });
+
+  it("shows no placeholder switches for features that are not built", async () => {
+    startSession.mockResolvedValue({ session_id: "s1" });
+    render(<Session />);
+    await screen.findByPlaceholderText("Type a message…");
+    expect(screen.queryByText("Voice mode")).toBeNull();
+    expect(screen.queryByText("Avatar")).toBeNull();
+    expect(screen.queryByText("Coming soon")).toBeNull();
   });
 
   it("shows a break suggestion below the chat and lets the patient dismiss it", async () => {

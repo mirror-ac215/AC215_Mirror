@@ -1,12 +1,7 @@
 import { Heart, LifeBuoy } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { CrisisPayload } from "@/lib/api/types";
-
-// "call or text 988" -> "tel:988". Contacts without a short number stay plain text.
-function phoneLink(contact: string): string | null {
-  const number = contact.match(/\b(\d{3})\b/)?.[1];
-  return number ? `tel:${number}` : null;
-}
+import { phoneLink } from "@/lib/crisis";
 
 type Props = {
   // the "crisis" event from the gateway (M3-07); null keeps the dialog closed
