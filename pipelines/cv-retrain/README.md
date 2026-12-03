@@ -66,6 +66,8 @@ docker build -f pipelines/cv-retrain/Dockerfile --build-arg GIT_SHA=$(git rev-pa
 
 It installs the same package versions as `pipelines/cv-train/uv.lock`, with the CUDA 12.6 build of PyTorch instead of the CPU build.
 
+The base image is not an NVIDIA one, so the Dockerfile sets what NVIDIA images set (`NVIDIA_VISIBLE_DEVICES`, `NVIDIA_DRIVER_CAPABILITIES`, and `LD_LIBRARY_PATH` to `/usr/local/nvidia`, where Vertex AI mounts the driver). The job also checks for a GPU before doing anything else, prints its name, and stops if there is none. Without that check, the first full run (Dec 3, 2026) trained on the CPU for 90 minutes with the L4 idle until it was cancelled.
+
 ## One-time cloud setup (Mostafa)
 
 1. Upload the data versions: `dvc push processed-ferplus-v2.dvc processed-affwild2-v1.dvc`.
