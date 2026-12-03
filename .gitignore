@@ -52,3 +52,7 @@ dist-ssr/
 .idea/
 .DS_Store
 Thumbs.db
+
+# M5-10 scaling demo outputs (copy the log and stats into docs/evidence instead)
+infra/k8s/scaling-demo-*.log
+infra/k8s/scaling-load_*
