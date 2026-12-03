@@ -24,6 +24,7 @@ PostgreSQL 16 container for Mirror's demo users, patient assignments, chat sessi
 | `seed.sh` | Creates two clinicians, five demo patients, and patient assignments using the caller-provided local demo password. |
 | `demo-history.sql` | Two weeks of demo sessions, emotion windows and review flags for Bri and Casey, so the clinician dashboard (M4-01) has data on a fresh stack. Alex stays empty (the dashboard's empty state, and the Compose chat test's own rows). Messages are placeholders. |
 | `entrypoint-wrapper.sh` | Refuses an empty-volume initialization before PostgreSQL can create partial data unless the required local secrets are present. |
+| `migrations/` | Upgrades for a volume created before a schema change. Each file is safe to run more than once. `001_review_flag_reason.sql` adds `review_flags.reason` (M4-16). |
 | `Dockerfile` | PostgreSQL 16 image with first-start initialization scripts and a health check. |
 | `.env.example` | Safe local environment-variable names and sample values. |
 | `tests/test_database.sh` | Builds and starts a real temporary container, then verifies schema, seeds, health, and constraints. |
@@ -82,6 +83,7 @@ The test builds the image, starts a temporary container, waits for the Docker he
 - every seeded patient has a clinician assignment;
 - raw-frame storage does not exist;
 - invalid roles, invalid patient/clinician assignments, cross-patient review flags, unassigned clinician reviewers, patient reviewers, role changes that would break assignments, session ownership changes that would invalidate review flags, flagged-message moves across patients, and orphaned messages are rejected.
+- the M4-16 migration runs twice without error on a new volume, and upgrades a database with the pre-M4-16 schema: existing flags become `crisis`, and the gateway's insert with a reason saves.
 - an empty-volume startup without `MIRROR_DEMO_PASSWORD` fails before database initialization; retrying with the same volume and a supplied password seeds all seven users.
 
 ## First-start behavior and reset
@@ -96,6 +98,24 @@ docker volume rm mirror-db-data
 ```
 
 Then rerun the local startup commands above.
+
+## Upgrade an existing volume
+
+`init.sql` only runs on an empty volume. A volume created before a schema change needs the matching file in `migrations/`, run once before the new gateway version starts. The files are safe to run again. For M4-16 (`review_flags.reason`, PR #120):
+
+```bash
+docker exec -i mirror-db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -f /migrations/001_review_flag_reason.sql
+```
+
+With Compose (from the repository root; the variables expand inside the container):
+
+```bash
+docker compose -f infra/compose.yml up -d --build db
+docker compose -f infra/compose.yml exec db sh -c \
+  'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /migrations/001_review_flag_reason.sql'
+```
+ Existing flags get reason `crisis`. Without this step, the gateway cannot save any review flag, crisis flags included.
 
 ## Demo credentials
 

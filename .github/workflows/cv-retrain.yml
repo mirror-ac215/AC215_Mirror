@@ -1,0 +1,187 @@
+name: CV retraining (M5-13)
+
+# New data or new training code on main retrains the facial-expression model on Vertex AI.
+# The deployment gate decides whether the result replaces the served model (models/cv/serving.json).
+# Run by hand: Actions > CV retraining > Run workflow (full, or smoke = a weak model the gate blocks).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - processed-ferplus-v2.dvc
+      - processed-affwild2-v1.dvc
+      - pipelines/cv-train/src/**
+      - pipelines/cv-train/uv.lock
+      - pipelines/cv-retrain/src/**
+      - pipelines/cv-retrain/params.yaml
+      - pipelines/cv-retrain/recipe.yaml
+      - pipelines/cv-retrain/Dockerfile
+  # Pull requests only build the image (no push, no cloud): a broken Dockerfile fails before merge.
+  pull_request:
+    paths:
+      - processed-ferplus-v2.dvc
+      - processed-affwild2-v1.dvc
+      - pipelines/cv-train/src/**
+      - pipelines/cv-train/uv.lock
+      - pipelines/cv-retrain/src/**
+      - pipelines/cv-retrain/params.yaml
+      - pipelines/cv-retrain/recipe.yaml
+      - pipelines/cv-retrain/Dockerfile
+      - pipelines/cv-retrain/Dockerfile.dockerignore
+      - .github/workflows/cv-retrain.yml
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "full = retrain and promote if it passes; smoke = a weak model the gate must block"
+        type: choice
+        options: [full, smoke]
+        default: full
+
+# One run at a time, never cancelled: two runs must not promote over each other.
+concurrency:
+  group: cv-retrain
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT: mirror-ac215
+  REGION: us-central1
+  BUCKET: mirror-ac215-data
+  IMAGE: ${{ vars.GAR_LOCATION }}-docker.pkg.dev/${{ vars.GAR_REPOSITORY }}/mirror-cv-retrain:${{ github.sha }}
+  MODE: ${{ inputs.mode || 'full' }}
+
+jobs:
+  build:
+    name: Build the training image (pull request)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the training image without pushing it
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v6.19.0
+        with:
+          context: .
+          file: pipelines/cv-retrain/Dockerfile
+          build-args: GIT_SHA=${{ github.sha }}
+          platforms: linux/amd64
+          push: false
+
+  retrain:
+    name: Retrain, gate, promote
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Authenticate to Google Cloud with GitHub OIDC
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          token_format: access_token
+
+      - name: Authenticate Docker to Artifact Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ vars.GAR_LOCATION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Build and push the training image (tagged with this commit)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v6.19.0
+        with:
+          context: .
+          file: pipelines/cv-retrain/Dockerfile
+          build-args: GIT_SHA=${{ github.sha }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Write the Vertex AI job spec
+        working-directory: pipelines/cv-retrain
+        run: |
+          run_id="r${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA::7}"
+          echo "RUN_ID=$run_id" >> "$GITHUB_ENV"
+          uv run --frozen mirror-cv-retrain-spec --params params.yaml --image-uri "$IMAGE" \
+            --run-id "$run_id" --code-revision "$GITHUB_SHA" --mode "$MODE" \
+            --output "$RUNNER_TEMP/job.yaml"
+          cat "$RUNNER_TEMP/job.yaml"
+
+      - name: Train and score on Vertex AI (one L4 GPU)
+        run: |
+          job=$(gcloud ai custom-jobs create --project "$PROJECT" --region "$REGION" \
+            --display-name "mirror-cv-retrain-$RUN_ID" --config "$RUNNER_TEMP/job.yaml" \
+            --format 'value(name)')
+          echo "Vertex AI job: $job"
+          max_wait=$(grep -oP '^\s*max_wait_minutes:\s*\K[0-9]+' pipelines/cv-retrain/params.yaml)
+          waited=0
+          while true; do
+            state=$(gcloud ai custom-jobs describe "$job" --region "$REGION" --format 'value(state)')
+            echo "$(date -u +%H:%M) $state"
+            if [ "$state" = "JOB_STATE_QUEUED" ] || [ "$state" = "JOB_STATE_PENDING" ]; then
+              waited=$((waited + 1))
+              if [ "$waited" -ge "$max_wait" ]; then
+                echo "::error::No GPU after $max_wait minutes: cancelling the job (nothing was trained or charged)."
+                gcloud ai custom-jobs cancel "$job" --region "$REGION"
+                exit 1
+              fi
+            fi
+            case "$state" in
+              JOB_STATE_SUCCEEDED) break ;;
+              JOB_STATE_FAILED|JOB_STATE_CANCELLED|JOB_STATE_EXPIRED)
+                gcloud ai custom-jobs describe "$job" --region "$REGION" --format 'value(error.message)'
+                exit 1 ;;
+            esac
+            sleep 60
+          done
+
+      - name: Fetch the run's result and the served model's record
+        run: |
+          gcloud storage cp "gs://$BUCKET/models/cv/retrain/$RUN_ID/result.json" "$RUNNER_TEMP/result.json"
+          gcloud storage cp "gs://$BUCKET/models/cv/serving.json" "$RUNNER_TEMP/serving.json"
+
+      - name: Deployment gate
+        id: gate
+        continue-on-error: true
+        working-directory: pipelines/cv-retrain
+        run: |
+          uv run --frozen mirror-cv-retrain-gate --params params.yaml \
+            --result "$RUNNER_TEMP/result.json" --serving "$RUNNER_TEMP/serving.json" \
+            --output "$RUNNER_TEMP/new-serving.json" | tee "$RUNNER_TEMP/gate.txt"
+
+      - name: Promote the model (gate passed)
+        if: steps.gate.outcome == 'success'
+        run: |
+          gcloud storage cp "gs://$BUCKET/models/cv/serving.json" \
+            "gs://$BUCKET/models/cv/serving-history/before-$RUN_ID.json"
+          gcloud storage cp "$RUNNER_TEMP/new-serving.json" "gs://$BUCKET/models/cv/serving.json"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## CV retraining \`${RUN_ID:-not started}\` ($MODE)"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/gate.txt" 2>/dev/null || echo "The gate did not run."
+            echo '```'
+            if [ "${{ steps.gate.outcome }}" = "success" ]; then
+              echo "Promoted: \`gs://$BUCKET/models/cv/serving.json\` now names this model."
+            else
+              echo "Not promoted: the served model is unchanged."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
