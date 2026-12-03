@@ -72,20 +72,23 @@ site answers on `http://<ip>.nip.io` only.
 Both print a stopped-state check (no `gke-mirror` VMs). Running cost with everything up: about
 $0.85/hour (two `e2-standard-4`, one `n1-standard-4` with a T4, and the load balancer).
 
-## Continuous deployment (M4-06)
+## Operator-initiated deployment with rollback (M4-06)
 
-`.github/workflows/deploy-gke.yml` runs `deploy.sh` with no one at the keyboard:
+Mostafa starts `.github/workflows/deploy-gke.yml` from Actions only after deciding that the
+cluster should run. The workflow is protected by the `gke-production` GitHub Environment, whose
+required reviewer is Mostafa; no merge or retraining workflow deploys automatically.
 
 | Trigger | What goes live |
 |---|---|
-| A merge to `main`, once "Publish immutable Artifact Registry images" has pushed that commit's images | Every service at the merged commit (images tagged with its SHA) |
-| A finished "CV retraining (M5-13)" run | The CV model now named in `serving.json` (unchanged if the gate blocked the run) |
-| Actions → Deploy to GKE → Run workflow | A chosen `main` SHA, e.g. to roll back the whole app by hand |
+| Actions → Deploy to GKE → Run workflow, after Mostafa approves the protected environment | A chosen accepted `main` SHA, e.g. to deploy or roll back the whole app by hand |
 
-Runs never overlap and are never cancelled halfway. If any rollout does not become ready within
+Select a SHA only after its immutable images have been published. `deploy.sh` reads the current
+`serving.json`, so a previously gate-promoted model is used without triggering any deployment on
+its own. Runs never overlap and are never cancelled halfway. If any rollout does not become ready within
 15 minutes, `deploy.sh` runs `kubectl rollout undo` for it, so the previous version keeps serving,
-and the workflow fails. When the cluster is deleted or paused between demos, the run succeeds
-with "nothing to deploy", so merges are never blocked by the cluster being off.
+and the workflow fails. When the cluster is deleted or paused between demos, the manual run succeeds
+with "nothing to deploy".
 
-GitHub signs in with the existing Workload Identity Federation service account, which needs
+GitHub signs in with the existing Workload Identity Federation service account only after the
+protected environment is approved. It needs
 `roles/container.developer` and `roles/compute.networkViewer` (to read the static IP) on the project.

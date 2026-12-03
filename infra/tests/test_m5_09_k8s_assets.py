@@ -168,13 +168,14 @@ class M509KubernetesAssetTests(unittest.TestCase):
         self.assertNotIn("addresses delete", down)
         self.assertIn("Stopped-state check", down)
 
-    def test_merges_to_main_deploy_automatically_with_rollback(self) -> None:
+    def test_deployment_requires_the_protected_manual_operator_workflow(self) -> None:
         workflow = (REPO / ".github" / "workflows" / "deploy-gke.yml").read_text(encoding="utf-8")
         deploy = (K8S / "deploy.sh").read_text(encoding="utf-8")
-        self.assertIn("Publish immutable Artifact Registry images", workflow)
-        self.assertIn("CV retraining (M5-13)", workflow)
-        self.assertIn("branches: [main]", workflow)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("environment: gke-production", workflow)
+        self.assertNotIn("workflow_run:", workflow)
+        self.assertNotIn("Publish immutable Artifact Registry images", workflow)
+        self.assertNotIn("CV retraining (M5-13)", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("bash infra/k8s/deploy.sh", workflow)
         self.assertIn("rollout undo", deploy)
