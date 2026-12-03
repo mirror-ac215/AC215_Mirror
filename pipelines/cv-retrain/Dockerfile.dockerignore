@@ -1,0 +1,15 @@
+# The build context is the repository root: send only what the image needs (never data/ or models).
+*
+!.dvc/config
+!processed-ferplus-v2.dvc
+!processed-affwild2-v1.dvc
+!pipelines/cv-train/pyproject.toml
+!pipelines/cv-train/uv.lock
+!pipelines/cv-train/src
+!pipelines/cv-eval/pyproject.toml
+!pipelines/cv-eval/src
+!pipelines/cv-retrain/pyproject.toml
+!pipelines/cv-retrain/src
+!pipelines/cv-retrain/params.yaml
+!pipelines/cv-retrain/recipe.yaml
+**/__pycache__
