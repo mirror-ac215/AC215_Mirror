@@ -34,6 +34,9 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     dvc_dir.mkdir()
     for dvc_file in REPO.glob("processed-*.dvc"):
         shutil.copy(dvc_file, dvc_dir)
+    # As in the image: DVC's own config directory sits next to the .dvc files (Dec 3 crash).
+    (dvc_dir / ".dvc").mkdir()
+    (dvc_dir / ".dvc" / "config").write_text("[core]\n    remote = gcs\n")
 
     calls: dict = {}
     monkeypatch.setattr(job, "require_gpu", lambda: calls.setdefault("gpu", "NVIDIA L4"))
@@ -190,3 +193,10 @@ def test_image_asks_the_nvidia_runtime_for_the_gpu() -> None:
     assert "NVIDIA_VISIBLE_DEVICES=all" in dockerfile
     assert "NVIDIA_DRIVER_CAPABILITIES=compute,utility" in dockerfile
     assert "/usr/local/nvidia/lib64" in dockerfile  # where Vertex AI mounts the driver
+
+
+def test_a_bad_dvc_file_stops_the_job_before_any_data_is_pulled(setup) -> None:
+    (setup.dvc_dir / "processed-ferplus-v2.dvc").write_text("not: a dvc file\n")
+    with pytest.raises(KeyError):
+        setup.run("full", 0.731)
+    assert "pull" not in setup.calls and "train" not in setup.calls
