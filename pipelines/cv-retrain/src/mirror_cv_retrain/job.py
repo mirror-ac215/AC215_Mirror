@@ -122,9 +122,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     require_gpu()
     params = load_params(args.params)
     bucket = args.mount / params["bucket"]
-    dvc_files = sorted(args.dvc_dir.glob("*.dvc"))
+    # Files only: DVC's own config directory is also called .dvc, and glob matches it.
+    dvc_files = sorted(path for path in args.dvc_dir.glob("*.dvc") if path.is_file())
     if not dvc_files:
         raise SystemExit(f"no .dvc files in {args.dvc_dir}")
+    versions = data_versions(dvc_files)  # read before training, so a bad file fails in a minute
     subprocess.run(["dvc", "pull", "--jobs", "16"], cwd=args.dvc_dir, check=True)
 
     serving = json.loads((bucket / params["serving_pointer"]).read_text(encoding="utf-8"))
@@ -172,7 +174,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         args.run_id,
         args.mode,
         args.code_revision,
-        data_versions(dvc_files),
+        versions,
         serving,
         report,
         stored,
