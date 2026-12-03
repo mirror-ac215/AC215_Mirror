@@ -1,0 +1,85 @@
+name: Deploy to GKE (M4-06)
+
+# Continuous deployment: every merge to main is deployed to the GKE cluster once its images are
+# published, and every CV retraining run redeploys so a promoted model (models/cv/serving.json)
+# goes live. A rollout that does not become ready is rolled back (infra/k8s/deploy.sh).
+# When the cluster is deleted or paused between demos, the run succeeds with nothing to do.
+
+on:
+  workflow_run:
+    workflows: ["Publish immutable Artifact Registry images", "CV retraining (M5-13)"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Full main commit SHA to deploy (empty = the latest main commit)"
+        required: false
+        default: ""
+
+# One deployment at a time, in order; never cancel one halfway.
+concurrency:
+  group: deploy-gke
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: Deploy to GKE
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Check out the commit being deployed
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Authenticate to Google Cloud with GitHub OIDC
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Find the cluster
+        id: cluster
+        run: |
+          location=$(gcloud container clusters list --project "${{ vars.GCP_PROJECT_ID }}" \
+            --filter="name=mirror" --format='value(location)')
+          echo "location=$location" >> "$GITHUB_OUTPUT"
+          if [ -z "$location" ]; then
+            echo "::notice::No GKE cluster 'mirror' is running: nothing to deploy for $TAG."
+          fi
+
+      - name: Get cluster credentials
+        if: steps.cluster.outputs.location != ''
+        uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3.0.0
+        with:
+          cluster_name: mirror
+          location: ${{ steps.cluster.outputs.location }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Deploy (render, apply, wait, roll back on failure)
+        if: steps.cluster.outputs.location != ''
+        env:
+          ZONE: ${{ steps.cluster.outputs.location }}
+        run: bash infra/k8s/deploy.sh | tee "$RUNNER_TEMP/deploy.txt"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Deploy \`$TAG\`"
+            echo
+            echo "Trigger: ${{ github.event_name }} ${{ github.event.workflow_run.name }}"
+            echo
+            echo '```'
+            tail -n 25 "$RUNNER_TEMP/deploy.txt" 2>/dev/null || echo "No cluster running: nothing deployed."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

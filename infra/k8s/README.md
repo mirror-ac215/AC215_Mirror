@@ -56,8 +56,10 @@ RUNTIME_ENV=runtime.env ./gke-up.sh   # optional: ZONE=us-central1-a GPU=nvidia-
 4. creates `mirror-cv-runtime` with read access to the bucket and binds it to the
    `mirror-cv-service` Kubernetes service account (Workload Identity, no key files);
 5. creates the `mirror-runtime` Secret from `runtime.env` without printing any value;
-6. renders the manifests with the CV model named in `gs://mirror-ac215-data/models/cv/serving.json`
-   (the model the M5-13 gate last promoted), applies them and waits for every rollout.
+6. runs `deploy.sh`: renders the manifests with the CV model named in
+   `gs://mirror-ac215-data/models/cv/serving.json` (the model the M5-13 gate last promoted), applies
+   them, waits for every rollout, rolls back any that fails, and checks `/api/health` through the
+   load balancer.
 
 The Google-managed certificate becomes Active 15 to 60 minutes after the first apply; until then the
 site answers on `http://<ip>.nip.io` only.
@@ -69,3 +71,21 @@ site answers on `http://<ip>.nip.io` only.
 
 Both print a stopped-state check (no `gke-mirror` VMs). Running cost with everything up: about
 $0.85/hour (two `e2-standard-4`, one `n1-standard-4` with a T4, and the load balancer).
+
+## Continuous deployment (M4-06)
+
+`.github/workflows/deploy-gke.yml` runs `deploy.sh` with no one at the keyboard:
+
+| Trigger | What goes live |
+|---|---|
+| A merge to `main`, once "Publish immutable Artifact Registry images" has pushed that commit's images | Every service at the merged commit (images tagged with its SHA) |
+| A finished "CV retraining (M5-13)" run | The CV model now named in `serving.json` (unchanged if the gate blocked the run) |
+| Actions → Deploy to GKE → Run workflow | A chosen `main` SHA, e.g. to roll back the whole app by hand |
+
+Runs never overlap and are never cancelled halfway. If any rollout does not become ready within
+15 minutes, `deploy.sh` runs `kubectl rollout undo` for it, so the previous version keeps serving,
+and the workflow fails. When the cluster is deleted or paused between demos, the run succeeds
+with "nothing to deploy", so merges are never blocked by the cluster being off.
+
+GitHub signs in with the existing Workload Identity Federation service account, which needs
+`roles/container.developer` and `roles/compute.networkViewer` (to read the static IP) on the project.
