@@ -36,6 +36,11 @@ on:
         type: choice
         options: [full, smoke]
         default: full
+      gpu:
+        description: "l4 = one L4 (default); t4-spot = one spot T4, when no L4 is free (slower, can be preempted)"
+        type: choice
+        options: [l4, t4-spot]
+        default: l4
 
 # One run at a time, never cancelled: two runs must not promote over each other.
 concurrency:
@@ -52,6 +57,7 @@ env:
   BUCKET: mirror-ac215-data
   IMAGE: ${{ vars.GAR_LOCATION }}-docker.pkg.dev/${{ vars.GAR_REPOSITORY }}/mirror-cv-retrain:${{ github.sha }}
   MODE: ${{ inputs.mode || 'full' }}
+  GPU: ${{ inputs.gpu || 'l4' }}
 
 jobs:
   build:
@@ -118,10 +124,10 @@ jobs:
           echo "RUN_ID=$run_id" >> "$GITHUB_ENV"
           uv run --frozen mirror-cv-retrain-spec --params params.yaml --image-uri "$IMAGE" \
             --run-id "$run_id" --code-revision "$GITHUB_SHA" --mode "$MODE" \
-            --output "$RUNNER_TEMP/job.yaml"
+            --gpu "$GPU" --output "$RUNNER_TEMP/job.yaml"
           cat "$RUNNER_TEMP/job.yaml"
 
-      - name: Train and score on Vertex AI (one L4 GPU)
+      - name: Train and score on Vertex AI (one GPU)
         run: |
           job=$(gcloud ai custom-jobs create --project "$PROJECT" --region "$REGION" \
             --display-name "mirror-cv-retrain-$RUN_ID" --config "$RUNNER_TEMP/job.yaml" \
@@ -174,7 +180,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## CV retraining \`${RUN_ID:-not started}\` ($MODE)"
+            echo "## CV retraining \`${RUN_ID:-not started}\` ($MODE, $GPU)"
             echo
             echo '```'
             cat "$RUNNER_TEMP/gate.txt" 2>/dev/null || echo "The gate did not run."
