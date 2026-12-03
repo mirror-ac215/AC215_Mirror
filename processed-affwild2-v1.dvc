@@ -1,0 +1,6 @@
+outs:
+- path: data/processed/affwild2/v1
+  md5: 260edb0edd97ac4754dc4526ccfebd1d.dir
+  size: 202641777
+  nfiles: 76232
+  hash: md5
