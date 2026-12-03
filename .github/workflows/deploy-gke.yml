@@ -1,10 +1,18 @@
 name: Deploy to GKE (M4-06)
 
-# Operator-initiated deployment: Mostafa manually selects an immutable main SHA after confirming
-# the GKE cluster should run. The protected gke-production environment guards the cloud write.
-# A rollout that does not become ready is rolled back (infra/k8s/deploy.sh).
+# Continuous deployment (MS5: "deploy updates to the Kubernetes cluster upon merging changes into
+# the main branch"). Runs after every merge's images are published, and after a retraining run on
+# main (a promoted model goes live). It only ever updates a cluster that is already running:
+# with no cluster, or a paused one, it stops with "nothing to deploy", so a merge can never create
+# or start paid infrastructure. Mostafa alone brings the cluster up and down (gke-up.sh,
+# gke-down.sh). A rollout that does not become ready is rolled back (infra/k8s/deploy.sh).
+# Run by hand (Actions > Deploy to GKE > Run workflow) to redeploy or roll back to a chosen SHA.
 
 on:
+  workflow_run:
+    workflows: ["Publish immutable Artifact Registry images", "CV retraining (M5-13)"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
@@ -24,16 +32,24 @@ permissions:
 jobs:
   deploy:
     name: Deploy to GKE
+    # Only a successful run on a push to main; never a pull request's run.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     environment: gke-production
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      TAG: ${{ inputs.tag || github.sha }}
+      # After a merge: that merge's commit (its images were just published). After retraining or
+      # by hand without a SHA: the latest main, so a late retraining run never rolls code back.
+      TAG: ${{ inputs.tag || (github.event.workflow_run.name == 'Publish immutable Artifact Registry images' && github.event.workflow_run.head_sha) || github.sha }}
     steps:
       - name: Check out the commit being deployed
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.sha }}
+          ref: ${{ inputs.tag || (github.event.workflow_run.name == 'Publish immutable Artifact Registry images' && github.event.workflow_run.head_sha) || github.sha }}
 
       - name: Authenticate to Google Cloud with GitHub OIDC
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -72,7 +88,7 @@ jobs:
           {
             echo "## Deploy \`$TAG\`"
             echo
-            echo "Trigger: operator-initiated workflow_dispatch"
+            echo "Trigger: ${{ github.event_name == 'workflow_run' && format('after {0}', github.event.workflow_run.name) || 'run by hand' }}"
             echo
             echo '```'
             tail -n 25 "$RUNNER_TEMP/deploy.txt" 2>/dev/null || echo "No cluster running: nothing deployed."
