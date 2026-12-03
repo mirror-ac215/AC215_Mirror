@@ -102,6 +102,7 @@ uv run pytest -v --cov --cov-report=term-missing --cov-report=xml
 | `services/_template` | Starting point for new services |
 | `pipelines/data-preprocess`, `persona-data`, `iemocap-data` | Data stages |
 | `pipelines/cv-train`, `cv-eval`, `fairness-audit` | Face model: train, evaluate, audit |
+| `pipelines/cv-retrain` | M5-13 retraining: deployment gate, Vertex job, job spec (70% gate); the image is built on every PR |
 | `pipelines/llm-finetune` | LoRA fine-tune job |
 | `pipelines/llm-eval/persona-checks`, `llm-eval/pairwise`, `modality-eval` | Evaluation harnesses |
 | `docs/contracts` | Also run `uv run python validate.py` |
