@@ -54,6 +54,7 @@ def job_spec(
             }
         ],
         "serviceAccount": vertex["service_account"],
+        "scheduling": {"timeout": f"{int(vertex['max_run_hours']) * 3600}s"},
     }
 
 

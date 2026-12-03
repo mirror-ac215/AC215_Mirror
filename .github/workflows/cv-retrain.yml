@@ -127,9 +127,19 @@ jobs:
             --display-name "mirror-cv-retrain-$RUN_ID" --config "$RUNNER_TEMP/job.yaml" \
             --format 'value(name)')
           echo "Vertex AI job: $job"
+          max_wait=$(grep -oP '^\s*max_wait_minutes:\s*\K[0-9]+' pipelines/cv-retrain/params.yaml)
+          waited=0
           while true; do
             state=$(gcloud ai custom-jobs describe "$job" --region "$REGION" --format 'value(state)')
             echo "$(date -u +%H:%M) $state"
+            if [ "$state" = "JOB_STATE_QUEUED" ] || [ "$state" = "JOB_STATE_PENDING" ]; then
+              waited=$((waited + 1))
+              if [ "$waited" -ge "$max_wait" ]; then
+                echo "::error::No GPU after $max_wait minutes: cancelling the job (nothing was trained or charged)."
+                gcloud ai custom-jobs cancel "$job" --region "$REGION"
+                exit 1
+              fi
+            fi
             case "$state" in
               JOB_STATE_SUCCEEDED) break ;;
               JOB_STATE_FAILED|JOB_STATE_CANCELLED|JOB_STATE_EXPIRED)

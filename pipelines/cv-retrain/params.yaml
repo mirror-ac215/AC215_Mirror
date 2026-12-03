@@ -28,4 +28,6 @@ vertex:
   accelerator_type: NVIDIA_L4
   accelerator_count: 1
   boot_disk_gb: 100
+  max_run_hours: 2                # Vertex stops a run that goes on longer (no runaway billing)
+  max_wait_minutes: 45            # the workflow cancels a job still waiting for a GPU after this
   service_account: mirror-cv-retrain@mirror-ac215.iam.gserviceaccount.com
