@@ -1,0 +1,36 @@
+[project]
+name = "mirror-cv-retrain"
+version = "0.1.0"
+description = "M5-13: automated retraining of the facial-expression model on Vertex AI, with a deployment gate"
+requires-python = ">=3.11,<3.12"
+# Only what the gate and the job spec need. The Vertex image also installs mirror-cv-train and
+# mirror-cv-eval (with GPU PyTorch); job.py imports them only when it trains.
+dependencies = [
+    "pyyaml>=6.0,<7",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-cov>=7.0.0",
+    "ruff>=0.16.9",
+]
+
+[project.scripts]
+mirror-cv-retrain = "mirror_cv_retrain.job:main"
+mirror-cv-retrain-spec = "mirror_cv_retrain.spec:main"
+mirror-cv-retrain-gate = "mirror_cv_retrain.gate:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["src"]
+
+[tool.coverage.report]
+fail_under = 70

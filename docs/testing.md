@@ -102,6 +102,7 @@ uv run pytest -v --cov --cov-report=term-missing --cov-report=xml
 | `services/_template` | Starting point for new services |
 | `pipelines/data-preprocess`, `persona-data`, `iemocap-data` | Data stages |
 | `pipelines/cv-train`, `cv-eval`, `fairness-audit` | Face model: train, evaluate, audit |
+| `pipelines/cv-retrain` | M5-13 retraining: deployment gate, Vertex job, job spec (70% gate); the image is built on every PR |
 | `pipelines/llm-finetune` | LoRA fine-tune job |
 | `pipelines/llm-eval/persona-checks`, `llm-eval/pairwise`, `modality-eval` | Evaluation harnesses |
 | `docs/contracts` | Also run `uv run python validate.py` |
@@ -215,5 +216,46 @@ Not run in CI, on purpose:
 - `infra/tests/test_m4_19_linting.py` and `tests/m2_04_dvc_smoke.sh` are not run by any CI job.
 - `pipelines/llm-eval/text-emotion-selection` (the M2-11 model comparison) has no tests and no
   CI job: it was a one-off comparison, not a container.
-- What is still untested inside each service: the `Missing` column of the coverage table
-  (see above); the full list is M5-12.
+- What is still untested inside each service: see [What the unit tests do not cover](#what-the-unit-tests-do-not-cover-m5-12).
+
+## What the unit tests do not cover (M5-12)
+
+Measured on `main` at `f403442` (Dec 3, 2026) with `uv run pytest --cov --cov-report=term-missing`
+in each service, the same command CI runs. Every backend service is above the 70% line gate:
+
+| Service | Lines | Not run by unit tests | Coverage |
+|---|---|---|---|
+| `api-gateway` | 1,276 | 121 | **91%** |
+| `cv-service` | 213 | 19 | **91%** |
+| `llm-service` | 81 | 0 | **100%** |
+
+The lines no unit test runs, and why:
+
+**api-gateway**
+
+| Module | Cover | Untested functions or lines | Why | Covered elsewhere? |
+|---|---|---|---|---|
+| `repository.py` | 44% | `PostgresRepository`: `from_dsn`, `add_session`, `add_message`, `add_emotion_window`, `add_review_flag`, `_insert_returning_id`, `_execute` | Real SQL against PostgreSQL; unit tests use `InMemoryRepository` | Yes: the Compose chat test (`infra/tests/test_compose_chat.sh`) writes through it to the real database, but that run is not measured |
+| `clinician.py` | 54% | `PostgresClinicianRepository`: `from_dsn`, `list_patients`, `patient_trend`, `review_flags`, `mark_reviewed` and the `_fetch*` helpers | Same: real SQL; the endpoint tests use a fake repository | Partly: the database container test (`services/db/tests/test_database.sh`) checks the schema and seed data, not these queries |
+| `clients.py` | 78% | `CVClient.predict` (lines 17-26) | Makes a real HTTP call to cv-service; tests replace the client | Yes: the Compose stack tests send real frames |
+| `health.py` | 81% | `check_http` and `check_tcp` failure branches (15, 24-26) | Need a dependency that is down or unreachable | Partly: `infra/tests/test_compose_fallbacks.sh` stops llm-service |
+| `auth.py` | 89% | `login_client_ip` edge cases (malformed proxy list or forwarded hops, 174-189) and part of `is_login_allowed` window expiry (200-203) | Rare inputs; the main paths are tested | No |
+| `crisis_meaning.py` | 90% | `load_hf_embedder` (169-184) | Loads the real sentence-embedding model (torch/transformers); unit tests inject an embedder | Yes: the "real-model safety gate" CI job runs the real model on the safety cases |
+| `text_emotion.py` | 96% | Inner `classify` of the real pipeline (115-119) | Loads the real text-emotion model | Yes: same real-model CI job |
+| `chat.py` | 96% | 503 paths when the database write fails (155-157, 267-269) | Need a failing repository mid-request | No |
+| `orchestration.py`, `fusion.py` | 99% | One defensive line each | Unreachable with valid inputs | No |
+
+**cv-service**
+
+| Module | Cover | Untested functions or lines | Why | Covered elsewhere? |
+|---|---|---|---|---|
+| `runtime.py` | 88% | `ExpressionClassifier.__call__` (101-108); `_state_dict` errors for a malformed checkpoint (122, 125) | Runs the real 343 MB ViT model; unit tests inject a classifier | Partly: `tests/test_model_runtime.py` loads a stand-in; the real model is run by `pipelines/cv-eval` |
+| `main.py` | 92% | Start-up failure branch (39-41) and 503 branches when no detector or classifier is configured (104, 111, 125, 130) | Need a broken model load | No |
+| `fetch_models.py` | 97% | The `__main__` line | Command-line entry point only | Yes: the Docker build runs it |
+
+**llm-service**: all 81 lines of `app/` are tested, but `app/` is the mock. Real serving
+(`docker-entrypoint.sh` starting vLLM with Qwen2.5-3B) is checked only by the opt-in real-model
+tests (`MIRROR_EVAL_LLM_URL`, see the Qwen model card), not by CI, because CI has no GPU.
+
+**Not measured at all:** the frontend (Vitest runs in CI, but its coverage is not reported) and
+the pipelines (each has unit tests in CI, without a coverage gate). Notebooks are not tested.

@@ -12,6 +12,8 @@ readonly REQUIRED_VARS=(
   MIRROR_CV_MODEL_BUCKET
   MIRROR_CV_MODEL_OBJECT
   MIRROR_CV_MODEL_VERSION
+  MIRROR_GPU_ACCELERATOR
+  MIRROR_STATIC_IP_NAME
 )
 for name in "${REQUIRED_VARS[@]}"; do
   if [[ -z "${!name:-}" ]]; then
@@ -19,6 +21,10 @@ for name in "${REQUIRED_VARS[@]}"; do
     exit 2
   fi
 done
+if [[ ! "$MIRROR_GPU_ACCELERATOR" =~ ^nvidia-(tesla-t4|l4)$ ]]; then
+  printf 'MIRROR_GPU_ACCELERATOR must be nvidia-tesla-t4 or nvidia-l4.\n' >&2
+  exit 2
+fi
 if [[ ! "$MIRROR_IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]; then
   printf 'MIRROR_IMAGE_TAG must be a 40-character accepted-main SHA.\n' >&2
   exit 2
@@ -48,6 +54,8 @@ names = (
     "MIRROR_CV_MODEL_BUCKET",
     "MIRROR_CV_MODEL_OBJECT",
     "MIRROR_CV_MODEL_VERSION",
+    "MIRROR_GPU_ACCELERATOR",
+    "MIRROR_STATIC_IP_NAME",
 )
 for manifest in root.glob("*.yaml"):
     content = manifest.read_text(encoding="utf-8")
@@ -56,5 +64,9 @@ for manifest in root.glob("*.yaml"):
     manifest.write_text(content, encoding="utf-8")
 PY
 
-kustomize build "$work_dir" > "$OUTPUT"
+if command -v kustomize >/dev/null 2>&1; then
+  kustomize build "$work_dir" > "$OUTPUT"
+else
+  kubectl kustomize "$work_dir" > "$OUTPUT"  # the same kustomize build, bundled with kubectl
+fi
 printf 'Rendered non-secret manifest bundle: %s\n' "$OUTPUT"

@@ -12,7 +12,8 @@ Owen prepares manifests and local tests only. Owen must not create, scale, deplo
 - `MIRROR_DOMAIN` in a public DNS zone that Mostafa can point to the GKE Ingress address during the operator-owned TLS handoff
 - `MIRROR_CV_GSA` (the non-secret Google service-account email bound by Mostafa to the Kubernetes service account)
 - `MIRROR_CV_MODEL_BUCKET`, `MIRROR_CV_MODEL_OBJECT`, and `MIRROR_CV_MODEL_VERSION` (non-secret coordinates of the Mostafa-approved serving artifact)
-- a GKE cluster with a dedicated `nvidia-tesla-t4` node pool for `llm-service`
+- `MIRROR_GPU_ACCELERATOR` (`nvidia-tesla-t4` or `nvidia-l4`) and a GKE cluster with a dedicated one-GPU node pool of that type for `llm-service`
+- `MIRROR_STATIC_IP_NAME`, a reserved global IP the Ingress uses, so the public URL survives redeploys
 - a `mirror-runtime` Kubernetes Secret populated through the approved Secret Manager and Workload Identity process, never committed to this repository. It must contain these keys, with operator-supplied values only: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `MIRROR_DEMO_PASSWORD`, `DATABASE_URL`, `JWT_SIGNING_KEY`, and `TRUSTED_PROXY_IPS`. `TRUSTED_PROXY_IPS` must be a JSON array that includes `127.0.0.1/32`, because the in-pod Caddy sidecar is the gateway's immediate peer; otherwise all client-address attribution collapses to an untrusted proxy address.
 
 ## Render-only handoff
@@ -31,6 +32,63 @@ The gateway remains deliberately at one replica because session history and fram
 
 ## TLS handoff
 
-The rendered bundle includes a GKE `ManagedCertificate` named `mirror-managed` and attaches it to the GCE Ingress. Mostafa alone applies the rendered manifest, verifies that the required public DNS record resolves to the Ingress address, waits for the managed certificate to become active, validates HTTPS routing, and records the non-sensitive result and stopped-state confirmation. This repository does not create a cluster, issue a certificate, change DNS, or perform TLS validation.
+The rendered bundle includes a GKE `ManagedCertificate` named `mirror-managed` and attaches it to the GCE Ingress. Mostafa alone applies the rendered manifest, verifies that the required public DNS record resolves to the Ingress address, waits for the managed certificate to become active, validates HTTPS routing, and records the non-sensitive result and stopped-state confirmation. `render.sh` and the manifests never create a cluster, issue a certificate or change DNS; only Mostafa's bring-up script below does, when he runs it.
 
 This initial foundation does not prove deployment, TLS issuance, GPU availability, Workload Identity binding, model access, or runtime health. Mostafa alone performs those paid-cloud steps and records stopped-state confirmation after paid use.
+
+## Bring-up and shutdown (M5-09, Mostafa)
+
+`gke-up.sh` and `gke-down.sh` run the paid steps above in one go. Run them from **Cloud Shell**
+(Linux), in a checkout of this repository; Windows shells break them (CRLF, no `python3`).
+
+```bash
+cd infra/k8s
+cp runtime.env.example runtime.env    # fill in real values; runtime.env is git-ignored
+RUNTIME_ENV=runtime.env ./gke-up.sh   # optional: ZONE=us-central1-a GPU=nvidia-l4 TAG=<main SHA>
+```
+
+`gke-up.sh` is safe to re-run. It:
+
+1. checks that all five images exist for the tag (a `main` commit whose publish workflow passed);
+2. reserves the global IP `mirror-ip` and uses `<ip>.nip.io` as the public address (no DNS to buy);
+3. creates the zonal cluster `mirror`: a CPU pool of 1 to 4 `e2-standard-4` nodes (autoscaling) and a
+   GPU pool with one T4 (`n1-standard-4`) or one L4 (`g2-standard-4`), drivers installed by GKE;
+4. creates `mirror-cv-runtime` with read access to the bucket and binds it to the
+   `mirror-cv-service` Kubernetes service account (Workload Identity, no key files);
+5. creates the `mirror-runtime` Secret from `runtime.env` without printing any value;
+6. runs `deploy.sh`: renders the manifests with the CV model named in
+   `gs://mirror-ac215-data/models/cv/serving.json` (the model the M5-13 gate last promoted), applies
+   them, waits for every rollout, rolls back any that fails, and checks `/api/health` through the
+   load balancer.
+
+The Google-managed certificate becomes Active 15 to 60 minutes after the first apply; until then the
+site answers on `http://<ip>.nip.io` only.
+
+| Command | Effect | Cost afterwards |
+|---|---|---|
+| `./gke-down.sh` | Pause: both node pools to 0 nodes; the cluster, database disk and IP stay | The zonal cluster fee (covered by GKE's free tier for one zonal cluster), the disk and the IP: cents a day |
+| `./gke-down.sh delete` | Delete the cluster and the database disk; the IP stays | The IP only, about $0.01/hour |
+
+Both print a stopped-state check (no `gke-mirror` VMs). Running cost with everything up: about
+$0.85/hour (two `e2-standard-4`, one `n1-standard-4` with a T4, and the load balancer).
+
+## Operator-initiated deployment with rollback (M4-06)
+
+Mostafa starts `.github/workflows/deploy-gke.yml` from Actions only after deciding that the
+cluster should run. The workflow is protected by the `gke-production` GitHub Environment, whose
+required reviewer is Mostafa; no merge or retraining workflow deploys automatically.
+
+| Trigger | What goes live |
+|---|---|
+| Actions → Deploy to GKE → Run workflow, after Mostafa approves the protected environment | A chosen accepted `main` SHA, e.g. to deploy or roll back the whole app by hand |
+
+Select a SHA only after its immutable images have been published. `deploy.sh` reads the current
+`serving.json`, so a previously gate-promoted model is used without triggering any deployment on
+its own. Runs never overlap and are never cancelled halfway. If any rollout does not become ready within
+15 minutes, `deploy.sh` runs `kubectl rollout undo` for it, so the previous version keeps serving,
+and the workflow fails. When the cluster is deleted or paused between demos, the manual run succeeds
+with "nothing to deploy".
+
+GitHub signs in with the existing Workload Identity Federation service account only after the
+protected environment is approved. It needs
+`roles/container.developer` and `roles/compute.networkViewer` (to read the static IP) on the project.

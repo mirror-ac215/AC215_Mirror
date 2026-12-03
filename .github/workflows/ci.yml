@@ -25,6 +25,7 @@ jobs:
       iemocap_data: ${{ steps.filter.outputs.iemocap_data }}
       cv_eval: ${{ steps.filter.outputs.cv_eval }}
       cv_train: ${{ steps.filter.outputs.cv_train }}
+      cv_retrain: ${{ steps.filter.outputs.cv_retrain }}
       fairness_audit: ${{ steps.filter.outputs.fairness_audit }}
       llm_finetune: ${{ steps.filter.outputs.llm_finetune }}
       persona_checks: ${{ steps.filter.outputs.persona_checks }}
@@ -79,6 +80,12 @@ jobs:
               - '.github/workflows/**'
             cv_train:
               - 'pipelines/cv-train/**'
+              - '.github/workflows/**'
+            cv_retrain:
+              - 'pipelines/cv-retrain/**'
+              - 'pipelines/cv-train/params_m3-01.yaml'
+              - 'pipelines/cv-eval/src/mirror_cv_eval/release_check.py'
+              - 'processed-*.dvc'
               - '.github/workflows/**'
             fairness_audit:
               - 'pipelines/fairness-audit/**'
@@ -224,6 +231,15 @@ jobs:
     with:
       service_path: pipelines/cv-train
       image_name: mirror-cv-train-ci
+
+  cv_retrain:
+    name: CV retraining checks
+    needs: changes
+    if: needs.changes.outputs.cv_retrain == 'true'
+    uses: ./.github/workflows/python-service-ci.yml
+    with:
+      service_path: pipelines/cv-retrain
+      coverage: true
 
   fairness_audit:
     name: Fairness audit checks
@@ -468,7 +484,7 @@ jobs:
     name: CI summary
     # Preserve both independently added path-gated jobs: removing either from
     # `needs` would let its failed result bypass this fail-closed summary.
-    needs: [changes, service_template, db, llm_service, cv_service, data_preprocess, persona_data, iemocap_data, cv_eval, cv_train, fairness_audit, llm_finetune, persona_checks, pairwise_eval, modality_eval, load_test, frontend, contract_validation, api_gateway, api_gateway_model, compose, e2e, python_lint]
+    needs: [changes, service_template, db, llm_service, cv_service, data_preprocess, persona_data, iemocap_data, cv_eval, cv_train, cv_retrain, fairness_audit, llm_finetune, persona_checks, pairwise_eval, modality_eval, load_test, frontend, contract_validation, api_gateway, api_gateway_model, compose, e2e, python_lint]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -496,6 +512,8 @@ jobs:
           CV_EVAL_RESULT: ${{ needs.cv_eval.result }}
           CV_TRAIN_CHANGED: ${{ needs.changes.outputs.cv_train }}
           CV_TRAIN_RESULT: ${{ needs.cv_train.result }}
+          CV_RETRAIN_CHANGED: ${{ needs.changes.outputs.cv_retrain }}
+          CV_RETRAIN_RESULT: ${{ needs.cv_retrain.result }}
           FAIRNESS_AUDIT_CHANGED: ${{ needs.changes.outputs.fairness_audit }}
           FAIRNESS_AUDIT_RESULT: ${{ needs.fairness_audit.result }}
           LLM_FINETUNE_CHANGED: ${{ needs.changes.outputs.llm_finetune }}
@@ -582,6 +600,11 @@ jobs:
 
           if [ "$CV_TRAIN_CHANGED" = "true" ] && [ "$CV_TRAIN_RESULT" != "success" ]; then
             echo "CV training checks did not pass: $CV_TRAIN_RESULT"
+            exit 1
+          fi
+
+          if [ "$CV_RETRAIN_CHANGED" = "true" ] && [ "$CV_RETRAIN_RESULT" != "success" ]; then
+            echo "CV retraining checks did not pass: $CV_RETRAIN_RESULT"
             exit 1
           fi
 
