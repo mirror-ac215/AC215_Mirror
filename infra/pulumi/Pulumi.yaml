@@ -1,0 +1,6 @@
+name: mirror-gke
+description: Mirror's GKE cluster, node pools and cv-service identity (M5-09). Run through infra/k8s/gke-up.sh.
+runtime:
+  name: python
+  options:
+    toolchain: uv
