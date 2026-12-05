@@ -108,6 +108,12 @@ class M509KubernetesAssetTests(unittest.TestCase):
         for name in ("api-gateway.yaml", "cv-service.yaml", "frontend.yaml"):
             self.assertNotIn("nvidia.com/gpu", (K8S / name).read_text(encoding="utf-8"))
 
+    def test_llm_finds_the_gke_gpu_driver_and_never_waits_on_its_own_gpu(self) -> None:
+        llm = (K8S / "llm-service.yaml").read_text(encoding="utf-8")
+        self.assertIn("strategy: { type: Recreate }", llm)
+        self.assertIn("name: LD_LIBRARY_PATH, value: /usr/local/nvidia/lib64", llm)
+        self.assertIn('name: VLLM_USE_FLASHINFER_SAMPLER, value: "0"', llm)
+
     def test_images_are_immutable_and_never_embed_registry_credentials(self) -> None:
         for name in ("api-gateway.yaml", "cv-service.yaml", "llm-service.yaml", "frontend.yaml"):
             content = (K8S / name).read_text(encoding="utf-8")

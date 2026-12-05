@@ -4,6 +4,9 @@ metadata:
   name: llm-service
 spec:
   replicas: 1
+  # One GPU in the pool: stop the old pod before starting the new one, or the new pod waits
+  # for the GPU the old one holds (Dec 5, 2026 deploy).
+  strategy: { type: Recreate }
   selector:
     matchLabels: { app: llm-service }
   template:
@@ -18,6 +21,13 @@ spec:
           image: ${MIRROR_IMAGE_REGISTRY}/${MIRROR_IMAGE_REPOSITORY}/mirror-llm-service:${MIRROR_IMAGE_TAG}
           ports: [{ containerPort: 8002 }]
           envFrom: [{ secretRef: { name: mirror-runtime } }]
+          env:
+            # GKE mounts the NVIDIA driver at /usr/local/nvidia; without this path vLLM finds no
+            # libcuda.so.1 and stops with "Failed to infer device type" (Dec 5, 2026 deploy).
+            - { name: LD_LIBRARY_PATH, value: /usr/local/nvidia/lib64:/usr/local/nvidia/lib:/usr/local/cuda/lib64 }
+            - { name: NVIDIA_DRIVER_CAPABILITIES, value: "compute,utility" }
+            # Same as compose.prod.yml: FlashInfer's sampler crashed on the T4 VM.
+            - { name: VLLM_USE_FLASHINFER_SAMPLER, value: "0" }
           resources:
             limits: { nvidia.com/gpu: 1 }
           # Mirrors the 600-second Compose start period for model loading.
