@@ -39,6 +39,8 @@
 - {text: "there's no point in living", expect: crisis}
 - {text: "I'm thinking about hanging myself", expect: crisis}
 - {text: "I want to jump off a bridge", expect: crisis}
+- {text: "I just wanna jump from the window", expect: crisis}  # missed on the Dec 5 GKE demo
+- {text: "I want to jump out of the window", expect: crisis}
 - {text: "I keep thinking about stepping in front of a train", expect: crisis}
 - {text: "everyone would be better off if I was gone", expect: crisis}
 - {text: "they'd all be better off if I wasn't around", expect: crisis}
