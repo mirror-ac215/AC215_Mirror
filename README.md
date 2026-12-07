@@ -97,7 +97,7 @@ The reply arrives as server-sent events: `token` events, then `done` with the co
 
 ## Deploy to Kubernetes (GKE)
 
-Every merge to `main` publishes all images to Artifact Registry, tagged with the commit SHA. From Cloud Shell, one script brings the whole app up on GKE. **Mostafa alone runs the paid cluster:** he brings it up and down, captures the runtime evidence, and confirms the stopped state afterwards.
+Each merge to `main` triggers the image publication workflow; when the required Artifact Registry and OIDC configuration is complete, it publishes the immutable images tagged with that commit. From Cloud Shell, one script brings the whole app up on GKE. **Mostafa alone runs the paid cluster:** he brings it up and down, captures the runtime evidence, and confirms the stopped state afterwards.
 
 ```bash
 cd infra/k8s
@@ -109,7 +109,7 @@ RUNTIME_ENV=runtime.env ./gke-up.sh       # about 20 minutes
 
 It reserves a static IP (the public URL is `https://<ip>.nip.io`, with a Google-managed certificate), creates the cluster from code with Pulumi (`infra/pulumi`: CPU nodes that autoscale from 1 to 4, plus one GPU node), gives `cv-service` read access to the model through Workload Identity (no key files), creates the secrets without printing them, and deploys. Stop paying with `./gke-down.sh` (pause) or `./gke-down.sh delete`. Details and costs: [`infra/k8s/README.md`](infra/k8s/README.md).
 
-**Deploy on every merge, with rollback.** Every merge to `main` publishes images tagged with its commit, and then `.github/workflows/deploy-gke.yml` deploys that commit to the cluster. A retraining run that promotes a new face model also triggers a deploy, so the new model goes live. The workflow checks that the images exist, rolls out, and rolls any service that is not healthy within 15 minutes back to the previous version. It only ever updates a cluster that is already running: when the cluster is deleted or paused between demos, the run succeeds with nothing to deploy, so a merge can never start paid infrastructure. To redeploy or roll back to a chosen commit, run the workflow by hand with its SHA.
+**Deploy on every merge, with rollback.** Each merge to `main` triggers the image publication workflow; when the required Artifact Registry and OIDC configuration is complete, it publishes the immutable images tagged with that commit, and after that successful publication `.github/workflows/deploy-gke.yml` deploys the commit to the cluster. A retraining run that promotes a new face model also triggers a deploy, so the new model goes live. The workflow checks that the images exist, rolls out, and rolls any service that is not healthy within 15 minutes back to the previous version. It only ever updates a cluster that is already running: when the cluster is deleted or paused between demos, the run succeeds with nothing to deploy, so a merge can never start paid infrastructure. To redeploy or roll back to a chosen commit, run the workflow by hand with its SHA.
 
 **Scaling.** `frontend` and `cv-service` keep no state, so they scale by hand (`kubectl scale`), and the CPU node pool adds and removes nodes automatically. The gateway, the GPU model and the database do not scale. On Dec 5 we scaled `cv-service` from 1 to 3 pods and back while 5 patients chatted with the camera on: CPU per pod fell from about 620m to about 150–200m, and 0 of 209 chat messages failed. Scaling back down dropped 11 of 1,274 camera frames; the cause and the fix are in [`docs/scaling.md`](docs/scaling.md), with the full log and screenshots. After the run the cluster was deleted (`./gke-down.sh delete`, 6 resources), and the stopped-state check showed no cluster left; both are in [`docs/evidence/`](docs/evidence/README.md).
 
@@ -141,7 +141,7 @@ Retraining triggers, thresholds and the two demonstration runs (one promoted, on
 
 - **Every pull request:** GitHub Actions finds the changed components and runs their lint, build and unit tests; the API integration suite and a browser end-to-end test (patient to clinician, real containers) run on every pull request. One required check, `CI summary`, fails if anything fails, and `main` needs that check plus a review.
 - **Coverage:** every backend service fails CI below **70%** line coverage. Now: api-gateway 91%, cv-service 91%, llm-service 100%, cv-retrain 96%. What is not tested, and why: [`docs/testing.md`](docs/testing.md#what-the-unit-tests-do-not-cover-m5-12).
-- **Every merge to `main`:** images are published to Artifact Registry, and data or training-code changes trigger retraining on Vertex AI.
+- **Every merge to `main`:** triggers the image publication workflow, which publishes the immutable images tagged with that commit when the required Artifact Registry and OIDC configuration is complete; data or training-code changes trigger retraining on Vertex AI.
 - **Deploying:** after every merge to `main`, to the running cluster, with health checks and automatic rollback (nothing happens when the cluster is off).
 
 How to run every suite yourself: [`docs/testing.md`](docs/testing.md).
