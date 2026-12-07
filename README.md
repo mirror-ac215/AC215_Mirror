@@ -7,7 +7,7 @@ Team: Mostafa Galal, Owen Chong, Julie Lander.
 
 | | |
 |---|---|
-| Live app | `https://<ip>.nip.io` (on GKE, up for demos only; see [Deploy to Kubernetes](#deploy-to-kubernetes-gke)) |
+| Live app | https://136.81.46.210.nip.io (on GKE; up only during demos and the agreed grading window, to save cost. See [Deploy to Kubernetes](#deploy-to-kubernetes-gke)) |
 | Video (6 min) | *link added at submission* |
 | Blog post | *link added at submission* |
 | Design document | [`docs/design.md`](docs/design.md) |
@@ -102,14 +102,16 @@ Every merge to `main` publishes all images to Artifact Registry, tagged with the
 ```bash
 cd infra/k8s
 cp runtime.env.example runtime.env        # your own passwords and keys; git-ignored
-RUNTIME_ENV=runtime.env ./gke-up.sh       # about 20 minutes; GPU=nvidia-l4 if T4s are out of stock
+RUNTIME_ENV=runtime.env ./gke-up.sh       # about 20 minutes
+# T4s are often out of stock; what we used on Dec 5:
+# GPU=nvidia-l4 ZONE=us-central1-a RUNTIME_ENV=runtime.env ./gke-up.sh
 ```
 
-It reserves a static IP (the public URL is `https://<ip>.nip.io`, with a Google-managed certificate), creates the cluster (CPU nodes that autoscale from 1 to 4, plus one GPU node), gives `cv-service` read access to the model through Workload Identity (no key files), creates the secrets without printing them, and deploys. Stop paying with `./gke-down.sh` (pause) or `./gke-down.sh delete`. Details and costs: [`infra/k8s/README.md`](infra/k8s/README.md).
+It reserves a static IP (the public URL is `https://<ip>.nip.io`, with a Google-managed certificate), creates the cluster from code with Pulumi (`infra/pulumi`: CPU nodes that autoscale from 1 to 4, plus one GPU node), gives `cv-service` read access to the model through Workload Identity (no key files), creates the secrets without printing them, and deploys. Stop paying with `./gke-down.sh` (pause) or `./gke-down.sh delete`. Details and costs: [`infra/k8s/README.md`](infra/k8s/README.md).
 
-**Deployment with rollback.** Every merge publishes images tagged with its commit, ready to deploy. A deploy is started by hand from GitHub Actions (`.github/workflows/deploy-gke.yml`, Run workflow, with a commit SHA) and needs Mostafa's approval through the protected `gke-production` environment, because the cluster costs money and is only up for demos. The workflow checks that the images exist, rolls out, and rolls any service that is not healthy within 15 minutes back to the previous version. When the cluster is off, the run succeeds with nothing to do. We chose this over deploying on every merge so that no merge can start paid infrastructure.
+**Deploy on every merge, with rollback.** Every merge to `main` publishes images tagged with its commit, and then `.github/workflows/deploy-gke.yml` deploys that commit to the cluster. A retraining run that promotes a new face model also triggers a deploy, so the new model goes live. The workflow checks that the images exist, rolls out, and rolls any service that is not healthy within 15 minutes back to the previous version. It only ever updates a cluster that is already running: when the cluster is deleted or paused between demos, the run succeeds with nothing to deploy, so a merge can never start paid infrastructure. To redeploy or roll back to a chosen commit, run the workflow by hand with its SHA.
 
-**Scaling.** `frontend` and `cv-service` keep no state, so they are designed to scale by hand (`kubectl scale`), and the CPU node pool is configured to add and remove nodes automatically. The gateway, the GPU model and the database do not scale. The accepted [scaling demonstration documentation](docs/scaling.md) describes the repository handoff; only Mostafa may run the paid Cloud Shell/GKE demonstration, capture its evidence, and confirm the final stopped state.
+**Scaling.** `frontend` and `cv-service` keep no state, so they scale by hand (`kubectl scale`), and the CPU node pool adds and removes nodes automatically. The gateway, the GPU model and the database do not scale. On Dec 5 we scaled `cv-service` from 1 to 3 pods and back while 5 patients chatted with the camera on: CPU per pod fell from about 620m to about 150–200m, and 0 of 209 chat messages failed. Scaling back down dropped 11 of 1,274 camera frames; the cause and the fix are in [`docs/scaling.md`](docs/scaling.md), with the full log and screenshots.
 
 ## ML workflow
 
@@ -133,13 +135,14 @@ Retraining triggers, thresholds and the two demonstration runs (one promoted, on
 | Safety rules | 162 test messages (crisis, medication, camera) in CI on every pull request, plus a meaning-based crisis layer checked with the real model | `services/api-gateway/tests` |
 | Replies (prompt v7 → v8, real Qwen, 3 runs) | Safety and honesty probes: 15/18 → **18/18**; v7 invented an earlier session in 2 runs | [model card](docs/model_cards/qwen2.5-3b-instruct.md) |
 | Camera cost to the chat | +90 ms p95 to the first token (limit 300 ms), measured locally | [`docs/perf.md`](docs/perf.md) |
+| On GKE under load (5 patients, camera on, 8 min, real Qwen on an L4) | 0 of 209 chat messages failed; first word **0.69 s**, full reply **1.1 s** (medians) | [`docs/scaling.md`](docs/scaling.md) |
 
 ## CI/CD and tests
 
 - **Every pull request:** GitHub Actions finds the changed components and runs their lint, build and unit tests; the API integration suite and a browser end-to-end test (patient to clinician, real containers) run on every pull request. One required check, `CI summary`, fails if anything fails, and `main` needs that check plus a review.
 - **Coverage:** every backend service fails CI below **70%** line coverage. Now: api-gateway 91%, cv-service 91%, llm-service 100%, cv-retrain 96%. What is not tested, and why: [`docs/testing.md`](docs/testing.md#what-the-unit-tests-do-not-cover-m5-12).
 - **Every merge to `main`:** images are published to Artifact Registry, and data or training-code changes trigger retraining on Vertex AI.
-- **Deploying:** started by hand and approved through the protected `gke-production` environment, with health checks and automatic rollback.
+- **Deploying:** after every merge to `main`, to the running cluster, with health checks and automatic rollback (nothing happens when the cluster is off).
 
 How to run every suite yourself: [`docs/testing.md`](docs/testing.md).
 
@@ -150,7 +153,7 @@ How to run every suite yourself: [`docs/testing.md`](docs/testing.md).
 - **The gateway runs as one pod.** Sessions are kept in memory; scaling it needs that state moved to the database or Redis.
 - **One GPU.** The project's GPU quota is 1, so `llm-service` answers one request at a time (`MAX_NUM_SEQS=1`); with 5 patients at once, replies queue.
 - **The deployment runs on demand.** The cluster is paused or deleted between demos to save cost, so the URL is not always up. T4 GPUs are often out of stock; `gke-up.sh` can use an L4 instead.
-- **Reply time on the real model under load** has not been measured on GKE; the local numbers use the mock model.
+- **Scaling down drops a few camera frames.** Requests still in flight to a removed `cv-service` pod get a 503 (11 of 1,274 frames on Dec 5). A short `preStop` delay and a graceful shutdown would fix it.
 - **English only**, and the crisis resources are US-specific (988).
 - **Data licences.** Aff-Wild2 is licensed for research; its processed frames live only in the team's private bucket, never in this repository.
 
@@ -186,7 +189,7 @@ The DVC remote is `mirror_gcs` at `gs://mirror-ac215-data/dvc`. Commit only DVC 
 | MS2 | A container for every service, Docker Compose, the DVC data pipeline, first CI |
 | MS3 | Face model v4 (Aff-Wild2 + FER+), the face gate and fusion, text emotion and safety rules, plain Qwen on vLLM, deployment on a GPU VM with HTTPS, Cloud Logging |
 | MS4 | The complete app (patient and clinician), one-command local stack, design document, CI with unit, integration, system and browser tests, 70% coverage gate, YuNet detector, prompt v8, Grafana |
-| MS5 | Kubernetes on GKE with approved deployment and rollback; automated retraining on Vertex AI with a deployment gate; the list of untested code; and accepted [scaling demonstration documentation](docs/scaling.md). Any paid scaling run, evidence capture, and stopped-state confirmation remain Mostafa-only. |
+| MS5 | Kubernetes on GKE from one command (Pulumi), deploy on every merge with rollback, automated retraining on Vertex AI with a deployment gate, the list of untested code, and [scaling under load](docs/scaling.md) |
 
 ## How we work
 
