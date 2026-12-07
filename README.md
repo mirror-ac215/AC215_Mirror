@@ -7,7 +7,7 @@ Team: Mostafa Galal, Owen Chong, Julie Lander.
 
 | | |
 |---|---|
-| Live app | https://136.81.46.210.nip.io (on GKE; up only during demos and the agreed grading window, to save cost. See [Deploy to Kubernetes](#deploy-to-kubernetes-gke)) |
+| Live app | https://136.81.46.210.nip.io, on GKE. **Usually off:** the cluster runs only for demos and the agreed grading window, to save cost. Last verified run, and its shutdown: Dec 5, 2026 ([evidence](docs/evidence/README.md)) |
 | Video (6 min) | *link added at submission* |
 | Blog post | *link added at submission* |
 | Design document | [`docs/design.md`](docs/design.md) |
@@ -97,7 +97,7 @@ The reply arrives as server-sent events: `token` events, then `done` with the co
 
 ## Deploy to Kubernetes (GKE)
 
-Every merge to `main` publishes all images to Artifact Registry, tagged with the commit SHA. From Cloud Shell, one script brings the whole app up on GKE:
+Every merge to `main` publishes all images to Artifact Registry, tagged with the commit SHA. From Cloud Shell, one script brings the whole app up on GKE. **Mostafa alone runs the paid cluster:** he brings it up and down, captures the runtime evidence, and confirms the stopped state afterwards.
 
 ```bash
 cd infra/k8s
@@ -111,7 +111,7 @@ It reserves a static IP (the public URL is `https://<ip>.nip.io`, with a Google-
 
 **Deploy on every merge, with rollback.** Every merge to `main` publishes images tagged with its commit, and then `.github/workflows/deploy-gke.yml` deploys that commit to the cluster. A retraining run that promotes a new face model also triggers a deploy, so the new model goes live. The workflow checks that the images exist, rolls out, and rolls any service that is not healthy within 15 minutes back to the previous version. It only ever updates a cluster that is already running: when the cluster is deleted or paused between demos, the run succeeds with nothing to deploy, so a merge can never start paid infrastructure. To redeploy or roll back to a chosen commit, run the workflow by hand with its SHA.
 
-**Scaling.** `frontend` and `cv-service` keep no state, so they scale by hand (`kubectl scale`), and the CPU node pool adds and removes nodes automatically. The gateway, the GPU model and the database do not scale. On Dec 5 we scaled `cv-service` from 1 to 3 pods and back while 5 patients chatted with the camera on: CPU per pod fell from about 620m to about 150–200m, and 0 of 209 chat messages failed. Scaling back down dropped 11 of 1,274 camera frames; the cause and the fix are in [`docs/scaling.md`](docs/scaling.md), with the full log and screenshots.
+**Scaling.** `frontend` and `cv-service` keep no state, so they scale by hand (`kubectl scale`), and the CPU node pool adds and removes nodes automatically. The gateway, the GPU model and the database do not scale. On Dec 5 we scaled `cv-service` from 1 to 3 pods and back while 5 patients chatted with the camera on: CPU per pod fell from about 620m to about 150–200m, and 0 of 209 chat messages failed. Scaling back down dropped 11 of 1,274 camera frames; the cause and the fix are in [`docs/scaling.md`](docs/scaling.md), with the full log and screenshots. After the run the cluster was deleted (`./gke-down.sh delete`, 6 resources), and the stopped-state check showed no cluster left; both are in [`docs/evidence/`](docs/evidence/README.md).
 
 ## ML workflow
 
