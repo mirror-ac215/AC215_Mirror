@@ -1,3 +1,17 @@
+# MS5 evidence: Kubernetes on GKE, and scaling under load
+
+Recorded on **Dec 5, 2026** in Cloud Shell, on GKE in `us-central1-a`, with every service on images built from commit `0f5c0cc`. The Cloud Shell username and the account photo are blanked out. The scaling log ends while the cluster is still running; the shutdown afterwards is recorded in its own two screenshots (last two rows).
+
+| File | What it proves |
+|---|---|
+| `m5_09_gke_up_one_command.png` | **One command creates and deploys everything:** `./gke-up.sh` checks the images exist, Pulumi creates the cluster, node pools and the cv-service identity (6 resources, about 8 minutes), then it creates the secret without printing it and deploys, with rollback on failure |
+| `m5_09_pods_services_ingress_nodes.png` | All pods running, the five services, the HTTPS ingress at `136.81.46.210.nip.io`, and the nodes, one with the `nvidia-l4` GPU |
+| `m5_10_gke_workloads.png` | The GKE Workloads page: all five workloads OK |
+| `m5_10_scaling_run.png` · `m5_10_scaling.log` | **Scaling by hand under load:** `cv-service` 1 → 3 → 1 and `frontend` 2 → 4 → 2 while 5 patients chat with the camera on. CPU per `cv-service` pod falls from about 620m to about 150–200m with 3 pods |
+| `m5_10_scaling_load_stats.csv` · `m5_10_scaling_load_failures.csv` | The load: 1,911 requests; 0 of 209 chat messages failed (first word 0.69 s, full reply 1.1 s, medians); 11 camera frames failed, all just after scaling down. Explained in [scaling](../scaling.md) |
+| `m5_10_gke_down_deleted.png` | **Stopped state, part 1:** Mostafa ran `./gke-down.sh delete` later on Dec 5. Pulumi deleted all 6 resources, including the cluster `mirror` (8m52s) |
+| `m5_10_stopped_state_check.png` | **Stopped state, part 2:** right after, `gcloud container clusters list` returns no clusters, and the only VMs are the two old MS3 ones, both `TERMINATED` |
+
 # MS4 evidence: the application, end to end
 
 Screenshots taken on **Nov 25, 2026** on a Windows 11 PC running the stack locally with Docker Compose. Each line below claims only what its screenshot shows. Camera previews are blurred.
