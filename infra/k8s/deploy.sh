@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # M4-06/M5-09: deploy one main commit to the running GKE cluster, with automatic rollback.
-# Used by gke-up.sh (first deploy) and by .github/workflows/deploy-gke.yml (every merge to main
-# and every promoted CV model). Needs gcloud and kubectl credentials for the cluster.
+# Used by gke-up.sh (first deploy) and by .github/workflows/deploy-gke.yml (started by hand,
+# approved through the gke-production environment). Needs gcloud and kubectl credentials for the cluster.
 #
 #   TAG=<40-char main SHA> ./deploy.sh
 #
