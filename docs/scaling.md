@@ -70,6 +70,7 @@ service on images built from commit `0f5c0cc`.
 | The GKE Workloads page with everything healthy | [`m5_10_gke_workloads.png`](evidence/m5_10_gke_workloads.png) |
 | The one-command bring-up (`gke-up.sh`: Pulumi creates the cluster, then deploys) | [`m5_09_gke_up_one_command.png`](evidence/m5_09_gke_up_one_command.png) |
 | Pods, services, the HTTPS ingress and the nodes (one with the L4 GPU) | [`m5_09_pods_services_ingress_nodes.png`](evidence/m5_09_pods_services_ingress_nodes.png) |
+| The shutdown after the run (`gke-down.sh delete`: 6 resources deleted) and the stopped-state check (no clusters; old VMs `TERMINATED`) | [`m5_10_gke_down_deleted.png`](evidence/m5_10_gke_down_deleted.png) · [`m5_10_stopped_state_check.png`](evidence/m5_10_stopped_state_check.png) |
 
 ### Results
 
@@ -107,5 +108,8 @@ Load over the 8 minutes (5 patients, camera on):
 - **The cluster autoscaler works.** At the start there were 2 CPU nodes, one already marked
   `SchedulingDisabled`. Everything fitted on one `e2-standard-4`, so GKE removed the idle node by
   itself. The scaled-up pods still fitted on the remaining node, so no node had to be added.
-- After the run, the cluster was deleted with `./gke-down.sh delete` (Dec 5), so nothing is left
-  running between demos.
+- **Stopped state.** The scaling log ends while the cluster is still running. The shutdown is
+  recorded separately: Mostafa ran `./gke-down.sh delete` later on Dec 5, and Pulumi deleted all
+  6 resources, including the cluster, in 8m52s ([`m5_10_gke_down_deleted.png`](evidence/m5_10_gke_down_deleted.png)).
+  The check right after it showed `gcloud container clusters list` returning no clusters, and
+  only the two old MS3 VMs, both `TERMINATED` ([`m5_10_stopped_state_check.png`](evidence/m5_10_stopped_state_check.png)).
