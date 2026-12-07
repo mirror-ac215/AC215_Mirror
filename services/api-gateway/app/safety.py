@@ -131,8 +131,8 @@ CRISIS_RULES: list[tuple[str, str]] = [
         "method",
         (
             r"\b(hang(ing)? my ?self|shoot(ing)? my ?self|slit(ting)? my (wrists?|throat)|"
-            r"jump(ing)? (off|from) (a|the|my) (bridge|building|roof|"
-            r"cliff|balcony|tower)|(in front of|under) (a|the) (train|bus|truck)|"
+            r"jump(ing)? (off|from|out of) (a|the|my) (bridge|building|roof|"
+            r"cliff|balcony|tower|window)|(in front of|under) (a|the) (train|bus|truck)|"
             r"(took|take|taking|swallowed|swallow(ing)?) (all|a bunch|a handful|the whole bottle) "
             r"(of )?(my |the )?(pills|meds|medication|tablets))\b"
         ),

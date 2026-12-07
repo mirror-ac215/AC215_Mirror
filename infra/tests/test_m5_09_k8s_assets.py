@@ -108,6 +108,12 @@ class M509KubernetesAssetTests(unittest.TestCase):
         for name in ("api-gateway.yaml", "cv-service.yaml", "frontend.yaml"):
             self.assertNotIn("nvidia.com/gpu", (K8S / name).read_text(encoding="utf-8"))
 
+    def test_llm_finds_the_gke_gpu_driver_and_never_waits_on_its_own_gpu(self) -> None:
+        llm = (K8S / "llm-service.yaml").read_text(encoding="utf-8")
+        self.assertIn("strategy: { type: Recreate }", llm)
+        self.assertIn("name: LD_LIBRARY_PATH, value: /usr/local/nvidia/lib64", llm)
+        self.assertIn('name: VLLM_USE_FLASHINFER_SAMPLER, value: "0"', llm)
+
     def test_images_are_immutable_and_never_embed_registry_credentials(self) -> None:
         for name in ("api-gateway.yaml", "cv-service.yaml", "llm-service.yaml", "frontend.yaml"):
             content = (K8S / name).read_text(encoding="utf-8")
@@ -186,6 +192,27 @@ class M509KubernetesAssetTests(unittest.TestCase):
         up = (K8S / "gke-up.sh").read_text(encoding="utf-8")
         self.assertIn('"$here/deploy.sh"', up)
         self.assertNotIn('kubectl apply -f "$here/mirror-gke-rendered.yaml"', up)
+
+    def test_bring_up_uses_pulumi_and_keeps_gcloud_as_the_fallback(self) -> None:
+        up = (K8S / "gke-up.sh").read_text(encoding="utf-8")
+        program = (REPO / "infra" / "pulumi" / "__main__.py").read_text(encoding="utf-8")
+        self.assertIn("INFRA=${INFRA:-pulumi}", up)
+        self.assertIn('pulumi -C "$pulumi_dir" up --yes', up)
+        self.assertIn('PULUMI_BACKEND_URL="gs://$BUCKET/pulumi"', up)
+        self.assertIn("gcloud container clusters create", up)  # the INFRA=gcloud path
+        self.assertIn("rerun with INFRA=gcloud", up)
+        # The static IP outlives the cluster: gcloud makes it, Pulumi never owns it.
+        self.assertIn("gcloud compute addresses create", up)
+        self.assertNotIn("GlobalAddress", program)
+        self.assertIn("deletion_protection=False", program)
+        self.assertIn('CV_KSA = "mirror-cv-service"', program)
+
+    def test_shutdown_destroys_the_pulumi_stack_then_any_gcloud_cluster(self) -> None:
+        down = (K8S / "gke-down.sh").read_text(encoding="utf-8")
+        destroy = down.index("destroy --yes")
+        delete = down.index("clusters delete")
+        self.assertLess(destroy, delete)
+        self.assertNotIn("pulumi stack rm", down)  # keep the stack history
 
 
 if __name__ == "__main__":

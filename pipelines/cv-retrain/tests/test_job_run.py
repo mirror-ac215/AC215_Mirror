@@ -34,8 +34,12 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     dvc_dir.mkdir()
     for dvc_file in REPO.glob("processed-*.dvc"):
         shutil.copy(dvc_file, dvc_dir)
+    # As in the image: DVC's own config directory sits next to the .dvc files (Dec 3 crash).
+    (dvc_dir / ".dvc").mkdir()
+    (dvc_dir / ".dvc" / "config").write_text("[core]\n    remote = gcs\n")
 
     calls: dict = {}
+    monkeypatch.setattr(job, "require_gpu", lambda: calls.setdefault("gpu", "NVIDIA L4"))
     monkeypatch.setattr(
         job.subprocess, "run", lambda cmd, **kw: calls.setdefault("pull", (cmd, kw))
     )
@@ -134,3 +138,65 @@ def test_the_job_refuses_to_run_without_dvc_files(setup, tmp_path: Path) -> None
                 str(empty),
             ]
         )
+
+
+def fake_torch(monkeypatch: pytest.MonkeyPatch, available: bool) -> None:
+    torch = types.ModuleType("torch")
+    torch.__version__ = "2.14.1+cu126"
+    torch.version = types.SimpleNamespace(cuda="12.6")
+    torch.cuda = types.SimpleNamespace(
+        is_available=lambda: available, get_device_name=lambda i: "NVIDIA L4"
+    )
+    monkeypatch.setitem(sys.modules, "torch", torch)
+
+
+def test_require_gpu_names_the_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_torch(monkeypatch, available=True)
+    assert job.require_gpu() == "NVIDIA L4"
+
+
+def test_require_gpu_stops_instead_of_training_on_the_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_torch(monkeypatch, available=False)
+    with pytest.raises(SystemExit, match="No GPU visible"):
+        job.require_gpu()
+
+
+def test_no_gpu_stops_the_job_before_any_data_is_pulled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_torch(monkeypatch, available=False)
+    pulled = []
+    monkeypatch.setattr(job.subprocess, "run", lambda cmd, **kw: pulled.append(cmd))
+    args = job.parser().parse_args(
+        [
+            "--params",
+            str(HERE / "params.yaml"),
+            "--run-id",
+            "r5-abc",
+            "--code-revision",
+            SHA,
+            "--dvc-dir",
+            str(tmp_path),
+            "--mount",
+            str(tmp_path),
+            "--work",
+            str(tmp_path / "w"),
+        ]
+    )
+    with pytest.raises(SystemExit, match="No GPU visible"):
+        job.run(args)
+    assert pulled == []
+
+
+def test_image_asks_the_nvidia_runtime_for_the_gpu() -> None:
+    dockerfile = (HERE / "Dockerfile").read_text(encoding="utf-8")
+    assert "NVIDIA_VISIBLE_DEVICES=all" in dockerfile
+    assert "NVIDIA_DRIVER_CAPABILITIES=compute,utility" in dockerfile
+    assert "/usr/local/nvidia/lib64" in dockerfile  # where Vertex AI mounts the driver
+
+
+def test_a_bad_dvc_file_stops_the_job_before_any_data_is_pulled(setup) -> None:
+    (setup.dvc_dir / "processed-ferplus-v2.dvc").write_text("not: a dvc file\n")
+    with pytest.raises(KeyError):
+        setup.run("full", 0.731)
+    assert "pull" not in setup.calls and "train" not in setup.calls

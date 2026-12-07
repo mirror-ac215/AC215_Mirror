@@ -398,6 +398,9 @@ jobs:
       - name: Validate M5-09 Kubernetes repository handoff assets
         run: python3 infra/tests/test_m5_09_k8s_assets.py
 
+      - name: Test the M5-09 Pulumi program on Pulumi's mocks (no cloud)
+        run: uv run --frozen --directory infra/pulumi pytest -q
+
       - name: Validate M5-10 scaling demo assets
         run: python3 infra/tests/test_m5_10_scaling_assets.py
 

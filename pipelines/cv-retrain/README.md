@@ -66,6 +66,8 @@ docker build -f pipelines/cv-retrain/Dockerfile --build-arg GIT_SHA=$(git rev-pa
 
 It installs the same package versions as `pipelines/cv-train/uv.lock`, with the CUDA 12.6 build of PyTorch instead of the CPU build.
 
+The base image is not an NVIDIA one, so the Dockerfile sets what NVIDIA images set (`NVIDIA_VISIBLE_DEVICES`, `NVIDIA_DRIVER_CAPABILITIES`, and `LD_LIBRARY_PATH` to `/usr/local/nvidia`, where Vertex AI mounts the driver). The job also checks for a GPU before doing anything else, prints its name, and stops if there is none. Without that check, the first full run (Dec 3, 2026) trained on the CPU for 90 minutes with the L4 idle until it was cancelled.
+
 ## One-time cloud setup (Mostafa)
 
 1. Upload the data versions: `dvc push processed-ferplus-v2.dvc processed-affwild2-v1.dvc`.
@@ -74,6 +76,10 @@ It installs the same package versions as `pipelines/cv-train/uv.lock`, with the 
 4. Write the first `models/cv/serving.json` for v4.
 
 The exact commands are in the PR description. No keys are created: GitHub signs in with Workload Identity Federation, and the Vertex job uses its own service account.
+
+## When no L4 is free
+
+L4s in `us-central1` are often out of stock: Vertex AI then gives up after about 30 minutes ("Resources are insufficient in region"), and nothing is charged. Run the workflow by hand with **gpu = `t4-spot`** instead: one T4 on an `n1-standard-8`, as **spot** (spare) capacity, with a 3-hour limit because a T4 is 2-3 times slower for ViT-B/16. Spot is used because the project's Vertex quota in `us-central1` is 1 on-demand L4, **0 on-demand T4** and 1 spot T4. Google can take a spot machine back mid-run; the run then fails, nothing is promoted, and you run it again.
 
 ## Cost
 

@@ -3,6 +3,8 @@
 Runs inside the GPU image (Dockerfile). Cloud Storage is mounted at /gcs/<bucket> by Vertex AI
 (Cloud Storage FUSE), so the served model is read and the run's files are written as plain files.
 
+0. Stop at once if no GPU is visible: training ViT-B/16 on the CPU would run for many hours on
+   a paid GPU machine without ever using the GPU (it happened once, Dec 3, 2026).
 1. `dvc pull` the datasets pinned by the .dvc files baked into the image (the data version).
 2. Fine-tune the model named in models/cv/serving.json (full), or train a deliberately weak
    model from random weights (smoke, to show the gate blocking it).
@@ -99,14 +101,32 @@ def parser() -> argparse.ArgumentParser:
     return command
 
 
+def require_gpu() -> str:
+    """The GPU's name, or stop: the job must never fall back to training on the CPU."""
+    import torch
+
+    if not torch.cuda.is_available():
+        raise SystemExit(
+            "No GPU visible to PyTorch: stopping instead of training on the CPU. "
+            "Check the image's NVIDIA_VISIBLE_DEVICES / NVIDIA_DRIVER_CAPABILITIES and the job's "
+            "accelerator."
+        )
+    name = torch.cuda.get_device_name(0)
+    print(f"GPU: {name}, torch {torch.__version__}, CUDA {torch.version.cuda}", flush=True)
+    return name
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     if not RUN_ID.match(args.run_id):
         raise SystemExit(f"--run-id must match {RUN_ID.pattern}")
+    require_gpu()
     params = load_params(args.params)
     bucket = args.mount / params["bucket"]
-    dvc_files = sorted(args.dvc_dir.glob("*.dvc"))
+    # Files only: DVC's own config directory is also called .dvc, and glob matches it.
+    dvc_files = sorted(path for path in args.dvc_dir.glob("*.dvc") if path.is_file())
     if not dvc_files:
         raise SystemExit(f"no .dvc files in {args.dvc_dir}")
+    versions = data_versions(dvc_files)  # read before training, so a bad file fails in a minute
     subprocess.run(["dvc", "pull", "--jobs", "16"], cwd=args.dvc_dir, check=True)
 
     serving = json.loads((bucket / params["serving_pointer"]).read_text(encoding="utf-8"))
@@ -154,7 +174,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         args.run_id,
         args.mode,
         args.code_revision,
-        data_versions(dvc_files),
+        versions,
         serving,
         report,
         stored,

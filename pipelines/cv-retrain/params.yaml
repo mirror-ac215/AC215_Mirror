@@ -31,3 +31,13 @@ vertex:
   max_run_hours: 2                # Vertex stops a run that goes on longer (no runaway billing)
   max_wait_minutes: 45            # the workflow cancels a job still waiting for a GPU after this
   service_account: mirror-cv-retrain@mirror-ac215.iam.gserviceaccount.com
+  # The values above are the default GPU (l4). Run workflow > gpu picks another; each entry
+  # overrides those values. Vertex quota in us-central1 (Dec 3, 2026): L4 on-demand 1,
+  # T4 on-demand 0, T4 spot 1. A spot T4 is spare capacity: cheaper and often easier to get,
+  # but Google can take it back mid-run (the run then fails and nothing is promoted).
+  gpus:
+    t4-spot:
+      machine_type: n1-standard-8
+      accelerator_type: NVIDIA_TESLA_T4
+      max_run_hours: 3            # a T4 is 2-3x slower than an L4 for ViT-B/16
+      spot: true

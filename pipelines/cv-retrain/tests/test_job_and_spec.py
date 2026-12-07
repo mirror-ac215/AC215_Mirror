@@ -193,3 +193,40 @@ def test_the_workflow_cancels_a_job_that_waits_too_long_for_a_gpu() -> None:
     assert "max_wait_minutes" in train["run"]
     assert 'gcloud ai custom-jobs cancel "$job"' in train["run"]
     assert PARAMS["vertex"]["max_wait_minutes"] <= 60
+
+
+def test_a_spot_t4_can_stand_in_when_no_l4_is_free() -> None:
+    built = spec.job_spec(PARAMS, IMAGE, "r7-0123456", SHA, "full", gpu="t4-spot")
+    assert built["workerPoolSpecs"][0]["machineSpec"] == {
+        "machineType": "n1-standard-8",
+        "acceleratorType": "NVIDIA_TESLA_T4",
+        "acceleratorCount": 1,
+    }
+    t4 = PARAMS["vertex"]["gpus"]["t4-spot"]
+    # Spot capacity (the project's on-demand T4 training quota is 0), with a longer time limit.
+    assert built["scheduling"] == {"timeout": f"{t4['max_run_hours'] * 3600}s", "strategy": "SPOT"}
+    assert PARAMS["vertex"]["max_run_hours"] < t4["max_run_hours"] <= 4
+    # Everything else is the default's: same service account, same image and arguments.
+    assert built["serviceAccount"] == PARAMS["vertex"]["service_account"]
+
+
+def test_the_default_gpu_is_an_on_demand_l4() -> None:
+    built = spec.job_spec(PARAMS, IMAGE, "r7-0123456", SHA, "full")
+    assert built["workerPoolSpecs"][0]["machineSpec"]["acceleratorType"] == "NVIDIA_L4"
+    assert "strategy" not in built["scheduling"]
+
+
+def test_an_unknown_gpu_is_refused() -> None:
+    with pytest.raises(ValueError, match="gpu must be one of"):
+        spec.job_spec(PARAMS, IMAGE, "r7-0123456", SHA, "full", gpu="a100")
+
+
+def test_the_workflow_offers_every_gpu_choice_and_passes_it_to_the_spec() -> None:
+    workflow = yaml.safe_load((REPO / ".github/workflows/cv-retrain.yml").read_text())
+    on = workflow[True]  # PyYAML reads the key "on" as True
+    choice = on["workflow_dispatch"]["inputs"]["gpu"]
+    assert choice["default"] == spec.DEFAULT_GPU
+    assert choice["options"] == [spec.DEFAULT_GPU, *PARAMS["vertex"]["gpus"]]
+    steps = workflow["jobs"]["retrain"]["steps"]
+    write = next(step for step in steps if step["name"] == "Write the Vertex AI job spec")
+    assert '--gpu "$GPU"' in write["run"]
