@@ -89,23 +89,25 @@ site answers on `http://<ip>.nip.io` only.
 Both print a stopped-state check (no `gke-mirror` VMs). Running cost with everything up: about
 $0.85/hour (two `e2-standard-4`, one `n1-standard-4` with a T4, and the load balancer).
 
-## Operator-initiated deployment with rollback (M4-06)
+## Continuous deployment with rollback (M4-06)
 
-Mostafa starts `.github/workflows/deploy-gke.yml` from Actions only after deciding that the
-cluster should run. The workflow is protected by the `gke-production` GitHub Environment, whose
-required reviewer is Mostafa; no merge or retraining workflow deploys automatically.
+`.github/workflows/deploy-gke.yml` deploys **every merge to `main`** to the running cluster, as
+MS5 asks. It only updates a cluster that is already up: when the cluster is deleted or paused
+between demos, the run succeeds with "nothing to deploy". It never creates, resizes or resumes
+anything, so a merge cannot start paid infrastructure; only Mostafa does that, with `gke-up.sh`
+and `gke-down.sh`.
 
 | Trigger | What goes live |
 |---|---|
-| Actions → Deploy to GKE → Run workflow, after Mostafa approves the protected environment | A chosen accepted `main` SHA, e.g. to deploy or roll back the whole app by hand |
+| A merge to `main` (after its images are published) | That commit |
+| A retraining run on `main` | The latest `main` commit, with the model in `serving.json` (a promoted model goes live; a blocked one changes nothing) |
+| Actions → Deploy to GKE → Run workflow | A chosen `main` SHA (empty = latest), e.g. to roll the whole app back by hand |
 
-Select a SHA only after its immutable images have been published. `deploy.sh` reads the current
-`serving.json`, so a previously gate-promoted model is used without triggering any deployment on
-its own. Runs never overlap and are never cancelled halfway. If any rollout does not become ready within
+Runs never overlap and are never cancelled halfway. If any rollout does not become ready within
 15 minutes, `deploy.sh` runs `kubectl rollout undo` for it, so the previous version keeps serving,
-and the workflow fails. When the cluster is deleted or paused between demos, the manual run succeeds
-with "nothing to deploy".
+and the workflow fails. The job runs in the `gke-production` environment. Set it (Settings →
+Environments) to allow only the `main` branch, with no required reviewer: with one, every merge
+would wait for a click instead of deploying.
 
-GitHub signs in with the existing Workload Identity Federation service account only after the
-protected environment is approved. It needs
+GitHub signs in with the existing Workload Identity Federation service account. It needs
 `roles/container.developer` and `roles/compute.networkViewer` (to read the static IP) on the project.
