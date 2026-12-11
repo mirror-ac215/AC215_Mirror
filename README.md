@@ -8,8 +8,8 @@ Team: Mostafa Galal, Owen Chong, Julie Lander.
 | | |
 |---|---|
 | Live app | https://136.81.46.210.nip.io, on GKE. **Usually off:** the cluster runs only for demos and the agreed grading window, to save cost. Last verified run, and its shutdown: Dec 5, 2026 ([evidence](docs/evidence/README.md)) |
-| Video (6 min) | *link added at submission* |
-| Blog post | *link added at submission* |
+| Video (6 min) | https://youtu.be/800NiD84Ao8 |
+| Blog post | https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/mirror/ (live once the course staff merge [Harvard-IACS/AC215-Projects#5](https://github.com/Harvard-IACS/AC215-Projects/pull/5)) |
 | Design document | [`docs/design.md`](docs/design.md) |
 
 ## The problem and what Mirror does
